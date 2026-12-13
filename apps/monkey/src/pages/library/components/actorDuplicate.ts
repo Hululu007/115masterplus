@@ -10,6 +10,7 @@ export function analyzeActorDuplicateGroups(
   allVideos: IndexedVideo[],
   markerDocs?: Record<string, MarkerDoc>,
   manualMultiPartMap?: ManualMultiPartMap,
+  manualNotMultiPartKeys?: string[],
 ): DuplicateGroup[] {
   if (actorEntries.length === 0)
     return []
@@ -26,5 +27,8 @@ export function analyzeActorDuplicateGroups(
   if (scopedVideos.length < 2)
     return []
 
-  return analyzeDuplicateGroups(scopedVideos, actorEntries, markerDocs, { manualMultiPartMap })
+  return analyzeDuplicateGroups(scopedVideos, actorEntries, markerDocs, {
+    manualMultiPartMap,
+    manualNotMultiPartKeys,
+  })
 }

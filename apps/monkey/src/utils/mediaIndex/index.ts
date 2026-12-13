@@ -109,9 +109,11 @@ export {
   isAdImageFile,
   isAdLibraryEntry,
   isAdVideo,
+  isArchiveFile,
   JUNK_EXTENSION_GROUPS,
   normalizeAdMatchMode,
   scanDriveEmptyFolders,
+  scanDriveFolders,
   scanDriveJunkFiles,
 } from './junkScanner'
 export type {
@@ -175,7 +177,9 @@ export type {
 export {
   isExactConfirmedMultiPartFiles,
   MANUAL_MULTI_PART_STORAGE_KEY,
+  MANUAL_NOT_MULTI_PART_STORAGE_KEY,
   sanitizeManualMultiPartMap,
+  sanitizeManualNotMultiPartKeys,
   splitMultiPartFiles,
 } from './multiPartStore'
 export type { ManualMultiPartMap } from './multiPartStore'

@@ -114,7 +114,7 @@ describe('useControls hover & visibility', () => {
     eventMitt.emit(EVENTS.PLAY, ctx)
     expect(controls.visible.value).toBe(false)
 
-    // Hovering keeps paused controls visible
+    /** Hovering keeps paused controls visible */
     const hoverToken = Symbol('controls')
     controls.enterHover(hoverToken)
     playerCore.value.paused = true

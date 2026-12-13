@@ -2,9 +2,28 @@ import type { IndexedVideo } from './types'
 import { hasUniformSha1 } from './duplicateScoring'
 
 export const MANUAL_MULTI_PART_STORAGE_KEY = '115Master_library_manual_multi_part_v1'
+export const MANUAL_NOT_MULTI_PART_STORAGE_KEY = '115Master_library_manual_not_multi_part_v1'
 
 /** 手动指定为多集视频的条目映射：mediaKey -> 已确认的视频 fid 列表 */
 export type ManualMultiPartMap = Record<string, string[]>
+
+/** 清洗并规范化「强制按疑似重复处理」的条目 key 列表 */
+export function sanitizeManualNotMultiPartKeys(raw: unknown): string[] {
+  if (!Array.isArray(raw))
+    return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string')
+      continue
+    const key = item.trim()
+    if (!key || seen.has(key))
+      continue
+    seen.add(key)
+    result.push(key)
+  }
+  return result
+}
 
 /** 清洗并规范化本地存储的多集视频映射（仅保留去重后至少 2 个 fid 的条目） */
 export function sanitizeManualMultiPartMap(raw: unknown): ManualMultiPartMap {

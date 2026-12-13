@@ -1,7 +1,28 @@
 <template>
   <div class="flex min-h-0 flex-1 flex-col pt-5">
+    <!-- 右上角顶格返回原生 115 角标 -->
+    <Tooltip content="返回原生 115" placement="right">
+      <button
+        type="button"
+        aria-label="返回原生 115"
+        class="absolute top-0 right-0 z-10 block cursor-pointer overflow-hidden rounded-tr-2xl rounded-bl-xl opacity-90 shadow-sm transition-all duration-150 hover:opacity-100 hover:brightness-95 active:scale-95"
+        @click="backToNative"
+      >
+        <svg
+          class="block size-7"
+          viewBox="0 0 24 24"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <path d="M0 0H24V24H12C5.37258 24 0 18.6274 0 12V0Z" fill="white" />
+          <path d="M16.8567 5.16672C17.0085 5.16059 17.1034 5.2836 17.0335 5.42585C16.8147 5.87127 16.58 6.31243 16.3593 6.75706C16.2483 6.98809 16.041 7.19222 15.7917 7.27025C15.5289 7.35246 15.1805 7.32606 14.901 7.32554L14.1626 7.32503L12.1312 7.32562C11.2969 7.32491 10.8246 7.23196 10.4656 8.0984C10.4363 8.16914 10.3796 8.26914 10.3436 8.34056C10.2072 8.61561 10.0684 8.88949 9.92726 9.1622C10.1556 9.21891 10.4533 9.26665 10.6903 9.31758C11.5199 9.49594 12.2974 9.66753 13.0775 10.016C14.4231 10.617 15.5373 11.6299 16.0694 13.0243C16.5285 14.2175 16.4934 15.5446 15.9718 16.7118C15.3717 18.043 14.1593 19.0409 12.809 19.5505C11.6729 19.9793 10.2465 20.1316 9.05147 19.9072C8.56692 19.8172 8.09559 19.6667 7.64851 19.4593C7.55277 19.4132 7.47778 19.3752 7.38526 19.322C7.46755 19.3349 7.55007 19.3462 7.6328 19.356C9.23138 19.5492 11.0782 19.1517 12.3675 18.1654C13.8879 17.0019 14.4158 14.898 13.1394 13.322C11.9269 11.8248 10.152 11.3319 8.32312 11.0284C7.88234 10.9577 7.39484 10.9156 6.94336 10.8626C7.16625 10.4374 7.38507 9.98268 7.60012 9.55156L8.76448 7.2195L9.21159 6.31964C9.29175 6.15839 9.36553 5.97446 9.47133 5.82856C9.58315 5.67434 9.76212 5.55804 9.94226 5.50042C10.1922 5.42044 11.1635 5.4544 11.4748 5.45449L13.7222 5.45529L14.8989 5.45547C15.7251 5.45536 16.0798 5.44575 16.8567 5.16672Z" fill="#2877F8" />
+        </svg>
+      </button>
+    </Tooltip>
+
     <!-- 顶部品牌 -->
-    <div class="flex items-center justify-between px-1 pb-3">
+    <div class="flex items-center px-1 pb-3">
       <RouterLink
         to="/library"
         class="flex items-center gap-2 no-underline"
@@ -13,16 +34,6 @@
           <span class="inline-flex items-center rounded-[4px] bg-[#FF9000] px-1.5 py-[3px] text-[13px] leading-none font-extrabold text-[#000000]">{{ t('nav.libraryBadge') }}</span>
         </span>
       </RouterLink>
-      <Tooltip content="返回原生 115" placement="right">
-        <button
-          type="button"
-          aria-label="返回原生 115"
-          class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#F4F4F5]"
-          @click="backToNative"
-        >
-          <Icon :name="I.BACK_DIR" class="text-base" />
-        </button>
-      </Tooltip>
     </div>
 
     <div class="mb-2.5 h-px w-full shrink-0 bg-white/[0.06]" />

@@ -731,5 +731,41 @@ describe('deduplicator', () => {
       expect(withNewFile[0]?.kind).toBe('avNumber')
       expect(withNewFile[0]?.files.map(f => f.fid).sort()).toEqual(['mp1', 'mp2', 'mp3'])
     })
+
+    it('hides similar duplicate group when locked as multi-part via group id', () => {
+      const s1 = makeVideo({ fid: 'sim-1', cid: 'c1', pickCode: 'pc1', sha1: 's1', name: 'home_clip_alpha.mp4', size: 200_000_000, duration: 600 })
+      const s2 = makeVideo({ fid: 'sim-2', cid: 'c1', pickCode: 'pc2', sha1: 's2', name: 'home_clip_alpha.mkv', size: 210_000_000, duration: 600 })
+
+      const before = analyzeDuplicateGroups([s1, s2], [])
+      expect(before.some(g => g.kind === 'similar')).toBe(true)
+
+      const similarGroup = before.find(g => g.kind === 'similar')!
+      const after = analyzeDuplicateGroups(
+        [s1, s2],
+        [],
+        undefined,
+        { manualMultiPartMap: { [similarGroup.id]: ['sim-1', 'sim-2'] } },
+      )
+      expect(after).toHaveLength(0)
+    })
+
+    it('surfaces auto-detected same-folder episode group as suspected duplicate when in manualNotMultiPartKeys', () => {
+      const e1 = makeVideo({ fid: 'ep-1', cid: 'folder-1', pickCode: 'pc1', sha1: 'e-s1', avNumber: 'SSIS-888', name: 'SSIS-888-EP01.mp4', size: 2_000_000_000, duration: 3600 })
+      const e2 = makeVideo({ fid: 'ep-2', cid: 'folder-1', pickCode: 'pc2', sha1: 'e-s2', avNumber: 'SSIS-888', name: 'SSIS-888-EP02.mp4', size: 2_100_000_000, duration: 3600 })
+      const entry = makeEntry('jav:SSIS888', [e1, e2], 'SSIS-888')
+
+      const autoSkipped = analyzeDuplicateGroups([e1, e2], [entry])
+      expect(autoSkipped).toHaveLength(0)
+
+      const overridden = analyzeDuplicateGroups(
+        [e1, e2],
+        [entry],
+        undefined,
+        { manualNotMultiPartKeys: ['jav:SSIS888'] },
+      )
+      expect(overridden).toHaveLength(1)
+      expect(overridden[0]?.suspectedMultiPart).toBe(false)
+      expect(overridden[0]?.files.map(f => f.fid).sort()).toEqual(['ep-1', 'ep-2'])
+    })
   })
 })

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   isExactConfirmedMultiPartFiles,
   sanitizeManualMultiPartMap,
+  sanitizeManualNotMultiPartKeys,
   splitMultiPartFiles,
 } from '../multiPartStore'
 
@@ -37,5 +38,10 @@ describe('multiPartStore', () => {
     const result = splitMultiPartFiles(files, ['f1', 'f2'])
     expect(result.confirmed.map(f => f.fid)).toEqual(['f1', 'f2'])
     expect(result.unconfirmed.map(f => f.fid)).toEqual(['f3'])
+  })
+
+  it('sanitizes manual not-multi-part keys by trimming and deduplicating', () => {
+    expect(sanitizeManualNotMultiPartKeys([' jav:A ', '', 'jav:A', 'jav:B', 123])).toEqual(['jav:A', 'jav:B'])
+    expect(sanitizeManualNotMultiPartKeys('invalid')).toEqual([])
   })
 })

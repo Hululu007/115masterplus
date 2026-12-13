@@ -1,6 +1,6 @@
 import type { IndexedVideo, LibraryEntry } from './types'
 
-export type JunkCategory = 'web' | 'textMagnet' | 'executable' | 'adImage' | 'adVideo' | 'emptyFolder'
+export type JunkCategory = 'web' | 'textMagnet' | 'executable' | 'adImage' | 'adVideo' | 'emptyFolder' | 'junkFolder'
 export type AdVideoMatchMode = 'and' | 'or'
 
 export interface AdVideoDetectOptions {
@@ -27,6 +27,9 @@ export interface JunkFileItem {
   reason: string
   isVideo: boolean
   isFolder?: boolean
+  hasArchive?: boolean
+  archiveCount?: number
+  fileCount?: number
 }
 
 export const JUNK_EXTENSION_GROUPS = {

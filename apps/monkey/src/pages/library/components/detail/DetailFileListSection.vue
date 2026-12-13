@@ -77,17 +77,17 @@
           指定为多集
         </Button>
         <Button
-          v-if="isManualMultiPartActive"
+          v-if="isManualMultiPartActive || isEpisodeEntry"
           size="xs"
           variant="ghost"
           class="rounded-full"
-          title="取消多集锁定，恢复按多源版本识别"
-          @click="handleClearMultiPart"
+          title="将该作品改为疑似重复（多源版本），可在去重管理或清理中心处理"
+          @click="handleMarkAsSuspectedDuplicate"
         >
-          取消多集
+          改为疑似重复
         </Button>
         <Button
-          v-if="!isEpisodeEntry && !isFullyConfirmedMultiPart"
+          v-if="!isEpisodeEntry && !isFullyConfirmedMultiPart && hasAnyMarkers"
           size="xs"
           variant="soft"
           color="secondary"
@@ -382,6 +382,11 @@ function getFileMarkerCount(pickCode: string): number {
   return doc?.markers?.filter(m => !m.deleted).length ?? 0
 }
 
+const hasAnyMarkers = computed(() =>
+  props.entry.markerCount > 0
+  || props.entry.files.some(file => getFileMarkerCount(file.pickCode) > 0),
+)
+
 const dedupeScoredFiles = computed(() => {
   const files = props.entry.files
   if (files.length <= 1)
@@ -416,8 +421,16 @@ const hasExactSha1Duplicate = computed(() => {
   return false
 })
 
-const isEpisodeEntry = computed(() =>
+const isAutoEpisodeEntry = computed(() =>
   props.entry.kind === 'tv' || isSameFolderEpisodeGroup(props.entry.files),
+)
+
+const isManualNotMultiPart = computed(() =>
+  !props.isCollection && store.manualNotMultiPartKeys.includes(props.entry.mediaKey),
+)
+
+const isEpisodeEntry = computed(() =>
+  isAutoEpisodeEntry.value && !isManualNotMultiPart.value,
 )
 
 const confirmedMultiPartFids = computed(() =>
@@ -452,9 +465,11 @@ function handleMarkAsMultiPart() {
   toast.success(`已将当前 ${fids.length} 个视频指定为多集，后续新增文件不会自动混入`)
 }
 
-function handleClearMultiPart() {
-  store.clearManualMultiPart(props.entry.mediaKey)
-  toast.info('已取消多集指定，恢复按多源版本识别')
+function handleMarkAsSuspectedDuplicate() {
+  store.markAsSuspectedDuplicate(props.entry.mediaKey, {
+    forceOverrideAuto: isAutoEpisodeEntry.value,
+  })
+  toast.info('已改为疑似重复，可在「去重管理」或「清理中心 → 重复影片」中处理')
 }
 
 function handleAppendToMultiPart(file: LibraryFileItem) {

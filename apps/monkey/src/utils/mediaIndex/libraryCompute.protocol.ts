@@ -35,6 +35,7 @@ export type LibraryComputeRequest
       entries: LibraryEntry[]
       markerDocs: Record<string, MarkerDoc>
       manualMultiPartMap?: ManualMultiPartMap
+      manualNotMultiPartKeys?: string[]
     }
 
 export type LibraryComputeResponse

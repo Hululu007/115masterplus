@@ -58,15 +58,19 @@
       v-show="activeTab === 'duplicates'"
       ref="dupTabRef"
       :active="activeTab === 'duplicates'"
+      :deleting-fid="deletingFid"
       @play-video="playVideo"
       @open-detail="openMediaDetail"
+      @delete-item="executeSingleCleanup"
     />
 
     <CleanupJunkTab
       v-show="activeTab === 'junk'"
       ref="junkTabRef"
       :active="activeTab === 'junk'"
+      :deleting-fid="deletingFid"
       @play-video="playVideo"
+      @delete-item="executeSingleCleanup"
     />
 
     <CleanupOrganizeTab
@@ -129,6 +133,16 @@ const activeTab = ref<'duplicates' | 'junk' | 'organize'>(
 )
 const deleteEmptyParent = ref(false)
 const deleting = shallowRef(false)
+const deletingFid = shallowRef<string | null>(null)
+
+interface CleanupDeleteTarget {
+  fid: string
+  cid: string
+  name: string
+  size: number
+  isFolder?: boolean
+  hasArchive?: boolean
+}
 
 watch(() => route.query.tab, (tab) => {
   if (tab === 'junk' || tab === 'duplicates' || tab === 'organize')
@@ -221,6 +235,45 @@ async function applyDeletedBatch(fids: string[]) {
   const deletedSet = new Set(fids)
   dupTabRef.value?.pruneDeleted(deletedSet)
   junkTabRef.value?.pruneDeleted(deletedSet)
+}
+
+async function executeSingleCleanup(target: CleanupDeleteTarget) {
+  if (deleting.value || deletingFid.value)
+    return
+
+  const confirmed = await dialog.confirm({
+    title: '确认移入回收站',
+    content: target.isFolder
+      ? `确定将文件夹「${target.name}」移入 115 回收站吗？`
+      : deleteEmptyParent.value
+        ? `确定将「${target.name}」（${format.fileSize(target.size)}）移入 115 回收站，并尝试安全清理空/独立父目录吗？`
+        : `确定将「${target.name}」（${format.fileSize(target.size)}）移入 115 回收站吗？`,
+    confirmText: '移入回收站',
+    cancelText: '取消',
+  })
+  if (!confirmed)
+    return
+
+  deletingFid.value = target.fid
+  try {
+    const res = await safeDeleteFiles([target], {
+      deleteEmptyParent: !target.isFolder && deleteEmptyParent.value,
+      allIndexedVideos: store.videos,
+      onBatchDeleted: applyDeletedBatch,
+    })
+
+    if (res.deletedFileIds.length > 0) {
+      const parts = [`已将「${target.name}」移入回收站`]
+      if (res.deletedFolders.length > 0)
+        parts.push(`并清理 ${res.deletedFolders.length} 个空父目录`)
+      toast.success(parts.join(''))
+      return
+    }
+    toast.error(res.lastError ? `删除失败：${res.lastError}` : `删除「${target.name}」失败`)
+  }
+  finally {
+    deletingFid.value = null
+  }
 }
 
 async function executeBatchCleanup() {

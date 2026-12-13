@@ -1,0 +1,77 @@
+{
+  "defaultPreset": "hevc-vt-balanced",
+  "tempDir": "~/Library/Caches/dev-builds/video-compressor",
+  "validation": {
+    "maxDurationDiffSec": 5,
+    "maxSizeRatio": 0.8
+  },
+  "presets": {
+    "hevc-vt-balanced": {
+      "label": "HEVC 10-bit 均衡（推荐）",
+      "container": "mp4",
+      "videoArgs": [
+        "-c:v", "hevc_videotoolbox",
+        "-profile:v", "main10",
+        "-pix_fmt", "p010le",
+        "-q:v", "60",
+        "-tag:v", "hvc1"
+      ],
+      "audioArgs": [
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-ac", "2"
+      ],
+      "muxArgs": ["-movflags", "+faststart"]
+    },
+    "hevc-vt-hq": {
+      "label": "HEVC 10-bit 高画质",
+      "container": "mp4",
+      "videoArgs": [
+        "-c:v", "hevc_videotoolbox",
+        "-profile:v", "main10",
+        "-pix_fmt", "p010le",
+        "-q:v", "65",
+        "-tag:v", "hvc1"
+      ],
+      "audioArgs": [
+        "-c:a", "aac",
+        "-b:a", "256k",
+        "-ac", "2"
+      ],
+      "muxArgs": ["-movflags", "+faststart"]
+    },
+    "hevc-vt-compact": {
+      "label": "HEVC 10-bit 紧凑体积",
+      "container": "mp4",
+      "videoArgs": [
+        "-c:v", "hevc_videotoolbox",
+        "-profile:v", "main10",
+        "-pix_fmt", "p010le",
+        "-q:v", "55",
+        "-tag:v", "hvc1"
+      ],
+      "audioArgs": [
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-ac", "2"
+      ],
+      "muxArgs": ["-movflags", "+faststart"]
+    },
+    "av1-svt-archival": {
+      "label": "AV1 10-bit 极致压缩（CPU 较慢）",
+      "container": "mp4",
+      "videoArgs": [
+        "-c:v", "libsvtav1",
+        "-pix_fmt", "yuv420p10le",
+        "-crf", "30",
+        "-preset", "6"
+      ],
+      "audioArgs": [
+        "-c:a", "aac",
+        "-b:a", "160k",
+        "-ac", "2"
+      ],
+      "muxArgs": ["-movflags", "+faststart"]
+    }
+  }
+}

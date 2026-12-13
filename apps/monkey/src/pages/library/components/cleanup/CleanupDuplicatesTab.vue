@@ -97,6 +97,16 @@
           </option>
         </select>
         <Button
+          v-if="manualMultiPartItems.length > 0"
+          size="xs"
+          :variant="showManualMultiPartPanel ? 'soft' : 'ghost'"
+          color="info"
+          class="rounded-full"
+          @click="showManualMultiPartPanel = !showManualMultiPartPanel"
+        >
+          已指定多集 ({{ manualMultiPartItems.length }})
+        </Button>
+        <Button
           size="xs"
           variant="ghost"
           class="gap-1 rounded-full"
@@ -130,6 +140,58 @@
     </div>
 
     <!-- 首次后台分析中状态 -->
+    <div
+      v-if="showManualMultiPartPanel && manualMultiPartItems.length > 0"
+      data-cleanup-manual-multipart-panel
+      class="flex flex-col gap-2 rounded-xl border border-sky-400/20 bg-sky-500/[0.06] px-4 py-3"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold text-sky-200">
+          已指定为多集视频（{{ manualMultiPartItems.length }} 组，已跳过重复检测）
+        </span>
+        <button
+          type="button"
+          class="text-xs text-[#A1A1AA] hover:text-[#F4F4F5]"
+          @click="showManualMultiPartPanel = false"
+        >
+          收起
+        </button>
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <div
+          v-for="item in manualMultiPartItems"
+          :key="item.key"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#121215]/70 px-3 py-2 text-xs"
+        >
+          <div class="min-w-0 flex-1">
+            <span class="font-medium text-[#F4F4F5]">{{ item.title }}</span>
+            <span class="ml-2 text-[#71717A] tabular-nums">{{ item.fids.length }} 个文件</span>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="soft"
+              color="warning"
+              class="rounded-full text-xs"
+              @click="handleRevertMultiPartToDuplicate(item)"
+            >
+              改为疑似重复
+            </Button>
+            <Button
+              v-if="item.mediaKey"
+              size="xs"
+              variant="ghost"
+              class="rounded-full text-xs text-[#A1A1AA] hover:text-[#F4F4F5]"
+              @click="emit('openDetail', item.mediaKey)"
+            >
+              <span>查看详情</span>
+              <Icon :name="I.RIGHT" class="text-xs" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div
       v-if="store.duplicateAnalyzing && duplicateGroups.length === 0"
       class="text-base-content/60 flex min-h-[35vh] flex-col items-center justify-center gap-2.5 text-xs"
@@ -195,7 +257,18 @@
 
           <div class="flex shrink-0 items-center gap-1.5">
             <Button
-              v-if="group.files.length > 1"
+              v-if="group.kind !== 'sha1' && !hasUniformSha1(group.files) && group.files.length >= 2"
+              size="xs"
+              variant="soft"
+              color="info"
+              class="rounded-full text-xs"
+              title="将当前文件列表锁定为多集视频，后续不再识别为疑似重复"
+              @click="handleMarkGroupAsMultiPart(group)"
+            >
+              指定为多集
+            </Button>
+            <Button
+              v-if="group.files.length > 1 && hasGroupMarkers(group)"
               size="xs"
               variant="soft"
               color="secondary"
@@ -281,6 +354,17 @@
               >
                 <Icon :name="I.FOLDER_OPEN" class="shrink-0 text-xs" />
                 <span class="min-w-0 truncate">{{ folderPaths.getLabel(candidate.cid) }}</span>
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                class="rounded-full text-[#F43F5E] hover:bg-[#F43F5E]/10"
+                :disabled="deletingFid === candidate.fid"
+                title="直接移入 115 回收站"
+                @click="emit('deleteItem', { fid: candidate.fid, cid: candidate.cid, name: candidate.name, size: candidate.size })"
+              >
+                <Icon :name="I.DELETE" class="text-xs" />
+                <span>{{ deletingFid === candidate.fid ? '删除中...' : '删除' }}</span>
               </Button>
             </div>
           </div>
@@ -387,7 +471,7 @@ import { openNativeFolder } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import { syncMarkersAcrossFiles } from '@/utils/markers'
-import { applyDedupeKeepStrategy, selectSmartRedundantFids } from '@/utils/mediaIndex'
+import { applyDedupeKeepStrategy, hasUniformSha1, selectSmartRedundantFids } from '@/utils/mediaIndex'
 import {
   buildPaginationItems,
   DEFAULT_DUP_PAGE_SIZE,
@@ -397,11 +481,13 @@ import {
 
 const props = defineProps<{
   active: boolean
+  deletingFid?: string | null
 }>()
 
 const emit = defineEmits<{
   playVideo: [pickCode: string]
   openDetail: [mediaKey: string]
+  deleteItem: [target: { fid: string, cid: string, name: string, size: number }]
 }>()
 
 const store = useMediaLibraryStore()
@@ -410,6 +496,15 @@ const toast = useToast()
 const folderPaths = useFolderPathLabels()
 
 const syncingGroupIds = ref(new Set<string>())
+
+function hasGroupMarkers(group: (typeof duplicateGroups.value)[number]): boolean {
+  return group.files.some((file) => {
+    if (file.markerCount > 0)
+      return true
+    const doc = store.markerDocs[file.pickCode]
+    return (doc?.markers?.filter(m => !m.deleted).length ?? 0) > 0
+  })
+}
 
 async function handleSyncGroupMarkers(group: (typeof duplicateGroups.value)[number]) {
   if (syncingGroupIds.value.has(group.id) || group.files.length < 2)
@@ -457,6 +552,31 @@ async function handleSyncGroupMarkers(group: (typeof duplicateGroups.value)[numb
 const dupFilterKind = ref<'all' | DuplicateKind>('all')
 const dupSortBy = ref<'reclaimable_desc' | 'size_desc' | 'size_asc' | 'duration_desc' | 'duration_asc' | 'count_desc'>('reclaimable_desc')
 const hideMultiPartGroups = ref(false)
+const showManualMultiPartPanel = ref(false)
+
+interface ManualMultiPartListItem {
+  key: string
+  mediaKey?: string
+  title: string
+  fids: string[]
+}
+
+const manualMultiPartItems = computed<ManualMultiPartListItem[]>(() => {
+  const entriesByKey = new Map(store.entries.map(entry => [entry.mediaKey, entry]))
+  const videosByFid = new Map(store.videos.map(video => [video.fid, video]))
+
+  return Object.entries(store.manualMultiPartMap).map(([key, fids]) => {
+    const entry = entriesByKey.get(key)
+    const firstFile = fids.map(fid => videosByFid.get(fid)).find(Boolean)
+    return {
+      key,
+      mediaKey: entry?.mediaKey,
+      title: entry?.meta?.title || entry?.externalId || firstFile?.avNumber || firstFile?.name || key,
+      fids,
+    }
+  })
+})
+
 const dupPageSize = useStorage<number>('115Master_cleanup_dup_page_size', DEFAULT_DUP_PAGE_SIZE)
 const initialDupPageSize = normalizePageSize(dupPageSize.value, DEFAULT_DUP_PAGE_SIZE)
 if (dupPageSize.value !== initialDupPageSize)
@@ -473,6 +593,25 @@ const duplicateGroups = computed(() =>
     excludedCids: store.effectiveNonJunkCidSet,
   }),
 )
+
+function handleMarkGroupAsMultiPart(group: (typeof duplicateGroups.value)[number]) {
+  const key = group.mediaKey || group.id
+  const fids = group.files.map(file => file.fid)
+  if (!key || fids.length < 2)
+    return
+  store.setManualMultiPart(key, fids)
+  const nextSelected = new Set(selectedDupFids.value)
+  for (const fid of fids)
+    nextSelected.delete(fid)
+  selectedDupFids.value = nextSelected
+  toast.success(`已将「${group.title}」指定为多集视频，后续不再识别为疑似重复`)
+}
+
+async function handleRevertMultiPartToDuplicate(item: ManualMultiPartListItem) {
+  store.markAsSuspectedDuplicate(item.key)
+  toast.info(`已将「${item.title}」改为疑似重复，正在重新检测...`)
+  await store.runDuplicateAnalysis(true)
+}
 
 const lastAnalyzedLabel = computed(() => {
   if (!store.duplicateAnalyzedAt)

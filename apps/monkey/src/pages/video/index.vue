@@ -474,53 +474,39 @@ function findLibraryEntryByPickCode(pickCode: string) {
 const activeLibraryEntry = computed(() =>
   findLibraryEntryByPickCode(toValue(params.pickCode) || DataFileInfo.state.pick_code || ''),
 )
-const resolvedJavInfo = computed(() =>
-  DataMovieInfo.specialState.state.value
-  ?? DataMovieInfo.javDBState.state.value
-  ?? DataMovieInfo.javBusState.state.value
-  ?? DataMovieInfo.javLibraryState.state.value
+const resolvedLibraryMeta = computed(() =>
+  activeLibraryEntry.value?.meta
+  ?? DataMovieInfo.libraryMetaState.state.value
   ?? null,
 )
-const resolvedCinemaMeta = computed(() => DataMovieInfo.cinemaState.state.value ?? null)
 const standaloneCode = computed(() =>
   activeLibraryEntry.value?.externalId
-  || resolvedJavInfo.value?.avNumber
+  || (resolvedLibraryMeta.value?.kind === 'jav' ? resolvedLibraryMeta.value.externalId : '')
   || getAvNumber(DataFileInfo.state.file_name || '')
   || '',
 )
 const standaloneTitle = computed(() =>
-  activeLibraryEntry.value?.meta?.title
-  || resolvedCinemaMeta.value?.title
-  || resolvedJavInfo.value?.title
+  resolvedLibraryMeta.value?.title
   || DataFileInfo.state.file_name
   || '',
 )
 const standaloneMetaSub = computed(() => {
   const parts: string[] = []
-  const libraryMeta = activeLibraryEntry.value?.meta
-  const cinemaMeta = resolvedCinemaMeta.value
-  const javInfo = resolvedJavInfo.value
-  const dateText = libraryMeta?.releaseDate
-    || (libraryMeta?.year ? String(libraryMeta.year) : '')
-    || cinemaMeta?.releaseDate
-    || (cinemaMeta?.year ? String(cinemaMeta.year) : '')
-    || (javInfo?.date ? String(javInfo.date) : '')
+  const meta = resolvedLibraryMeta.value
+  const dateText = meta?.releaseDate
+    || (meta?.year ? String(meta.year) : '')
     || ''
   if (dateText)
     parts.push(dateText)
 
-  const actorNames = libraryMeta?.actors?.length
-    ? libraryMeta.actors.slice(0, 3).map(actor => actor.name)
-    : cinemaMeta?.actors?.length
-      ? cinemaMeta.actors.slice(0, 3).map(actor => actor.name)
-      : (javInfo?.actors ?? []).slice(0, 3).map(actor => actor.name)
+  const actorNames = (meta?.actors ?? []).slice(0, 3).map(actor => actor.name)
   if (actorNames.length > 0)
     parts.push(actorNames.join(' / '))
 
   return parts.join(' · ')
 })
 
-/** 同步影片详情数据。 */
+/** 同步影片详情数据（仅使用影视库详情页数据与本地缓存，不再向外部站点重新抓取）。 */
 function syncMovieInfo(
   avNumber = getAvNumber(DataFileInfo.state.file_name),
 ) {
@@ -539,32 +525,19 @@ function syncMovieInfo(
     : undefined
   const entry = findLibraryEntryByPickCode(pickCode)
 
-  if (entry && (entry.kind === 'movie' || entry.kind === 'tv' || entry.customScrapeMode === 'cinema')) {
-    DataMovieInfo.loadCinema({
-      meta: entry.meta,
-      mediaKey: entry.mediaKey,
-      kind: entry.kind === 'tv' ? 'tv' : 'movie',
-      fileName,
-      parentFolderName,
-    })
+  if (!entry && !avNumber && !fileName) {
+    DataMovieInfo.clear()
     return
   }
 
-  if (avNumber) {
-    DataMovieInfo.load(avNumber)
-    return
-  }
-
-  if (fileName) {
-    DataMovieInfo.loadCinema({
-      fileName,
-      parentFolderName,
-      cacheOnly: true,
-    })
-    return
-  }
-
-  DataMovieInfo.clear()
+  DataMovieInfo.loadLibraryMeta({
+    meta: entry?.meta ?? null,
+    avNumber: entry?.externalId || avNumber || undefined,
+    mediaKey: entry?.mediaKey,
+    kind: entry?.kind,
+    fileName,
+    parentFolderName,
+  })
 }
 /** 是否正在切换视频 */
 const changeing = shallowRef(false)
@@ -1068,7 +1041,10 @@ onMounted(async () => {
   await loadData()
 })
 
-watch(showMovieInfo, () => syncMovieInfo())
+watch(
+  [showMovieInfo, () => activeLibraryEntry.value?.meta],
+  () => syncMovieInfo(),
+)
 
 // 监听路由参数变化，处理浏览器前进/后退
 watch(

@@ -1,40 +1,19 @@
 <template>
   <div :class="styles.container.main">
-    <!-- 院线影视（TMDB / 豆瓣）信息视图 -->
-    <div v-if="showCinemaView" :class="styles.container.content">
-      <div class="flex flex-wrap items-center justify-end gap-1.5">
-        <span
-          v-if="cinemaInfo?.source"
-          class="badge badge-primary badge-soft badge-sm rounded-full"
-        >
-          {{ cinemaInfo.source }}
-        </span>
-        <span
-          v-if="cinemaInfo"
-          class="badge badge-ghost badge-sm rounded-full"
-        >
-          {{ cinemaInfo.kind === 'tv' ? '剧集' : '电影' }}
-        </span>
-        <span
-          v-if="cinemaInfo?.rating"
-          class="badge badge-warning badge-soft badge-sm rounded-full tabular-nums"
-        >
-          {{ `★ ${cinemaInfo.rating.toFixed(1)}` }}
-        </span>
-      </div>
-
-      <template v-if="cinemaError">
-        <StatusFeedback
-          :class="styles.states.error"
-          status="error"
-          v-bind="errorFeedback(cinemaError)"
-        />
-      </template>
-
-      <template v-else-if="cinemaLoading">
+    <div :class="styles.container.content">
+      <!-- 加载中 -->
+      <template v-if="loading">
         <div :class="styles.header.container">
           <div :class="styles.header.title">
             <div :class="styles.skeleton.title" />
+          </div>
+        </div>
+        <div :class="styles.actors.container">
+          <div v-for="i in 3" :key="i" :class="styles.actors.item">
+            <div :class="styles.actors.content">
+              <div :class="styles.skeleton.avatar" />
+              <div :class="styles.skeleton.name" />
+            </div>
           </div>
         </div>
         <div :class="styles.content.container">
@@ -44,165 +23,80 @@
         </div>
       </template>
 
-      <template v-else-if="cinemaInfo">
-        <div :class="styles.header.container">
-          <div :class="styles.header.title">
-            <span>{{ cinemaInfo.title }}</span>
-          </div>
-          <p
-            v-if="cinemaInfo.originalTitle && cinemaInfo.originalTitle !== cinemaInfo.title"
-            class="text-base-content/55 mt-1 text-sm"
-          >
-            {{ cinemaInfo.originalTitle }}
-          </p>
-        </div>
-
-        <p
-          v-if="cinemaInfo.overview"
-          class="text-base-content/80 text-sm leading-6"
-        >
-          {{ cinemaInfo.overview }}
-        </p>
-
-        <div v-if="cinemaInfo.actors.length > 0" :class="styles.actors.container">
-          <div v-for="actor in cinemaInfo.actors" :key="actor.name" :class="styles.actors.item">
-            <div :class="styles.actors.content">
-              <div :class="styles.actors.avatarWrapper">
-                <div :class="styles.actors.avatarContainer">
-                  <Image
-                    :src="actor.avatarUrl || DEFAULT_AVATAR"
-                    :alt="actor.name"
-                    :loader="actor.avatarUrl ? createGMImageFallbackLoader([{ url: actor.avatarUrl, referer: actor.avatarReferer }]) : undefined"
-                    :fallback="h('img', { src: DEFAULT_AVATAR, alt: actor.name, class: 'size-full object-cover' })"
-                    class="aspect-square w-full rounded-full"
-                    fit="cover"
-                  />
-                </div>
-              </div>
-              <span :class="styles.actors.name">
-                {{ actor.name }}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div :class="styles.content.container">
-          <div class="text-sm" :class="styles.content.item">
-            <span :class="styles.content.label">上映</span>
-            <span :class="styles.content.value">
-              {{ cinemaInfo.releaseDate || (cinemaInfo.year ? String(cinemaInfo.year) : '-') }}
-            </span>
-          </div>
-          <div v-if="cinemaInfo.duration" :class="styles.content.item">
-            <span :class="styles.content.label">时长</span>
-            <span :class="styles.content.value">
-              {{ format.duration(cinemaInfo.duration) ?? '-' }}
-            </span>
-          </div>
-          <div :class="styles.content.item">
-            <span :class="styles.content.label">导演</span>
-            <span :class="styles.content.value">
-              {{ cinemaInfo.directors.length > 0 ? cinemaInfo.directors.join(' / ') : '-' }}
-            </span>
-          </div>
-          <div :class="styles.content.item">
-            <span :class="styles.content.label">类型</span>
-            <span v-if="cinemaInfo.genres.length === 0" :class="styles.content.value">-</span>
-            <span v-else :class="styles.content.value">
-              <span v-for="genre in cinemaInfo.genres" :key="genre" :class="styles.content.badge">
-                {{ genre }}
-              </span>
-            </span>
-          </div>
-          <div v-if="cinemaInfo.detailUrl" :class="styles.content.item">
-            <span :class="styles.content.label">详情</span>
-            <span :class="styles.content.value">
-              <a :href="cinemaInfo.detailUrl" target="_blank" rel="noreferrer" :class="styles.content.link">
-                {{ cinemaInfo.source || '查看来源' }}
-              </a>
-            </span>
-          </div>
-        </div>
-      </template>
-    </div>
-
-    <div v-else :class="styles.container.content">
-      <!-- 源切换 Tab -->
-      <div :class="styles.tabs.container">
-        <a
-          v-for="tab in sourceTabs"
-          :key="tab.key"
-          :class="[
-            styles.tabs.item,
-            activeSource === tab.key ? styles.tabs.active : '',
-          ]"
-          @click="activeSource = tab.key"
-        >
-          {{ tab.label }}
-        </a>
-      </div>
-
-      <template v-if="movieInfo.error.value">
-        <StatusFeedback
-          :class="styles.states.error"
-          status="error"
-          v-bind="errorFeedback(movieInfo.error.value)"
-        />
-      </template>
-
-      <!-- 加载中 -->
-      <template v-else-if="movieInfo.isLoading.value">
-        <div :class="styles.header.container">
-          <div :class="styles.header.title">
-            <div :class="styles.skeleton.title" />
-          </div>
-        </div>
-        <div :class="styles.actors.container">
-          <div v-for="i in 1" :key="i" :class="styles.actors.item">
-            <div :class="styles.actors.content">
-              <div :class="styles.skeleton.avatar" />
-              <div :class="styles.skeleton.name" />
-            </div>
-          </div>
-        </div>
-        <div :class="styles.content.container">
-          <div v-for="i in 7" :key="i" :class="styles.content.item">
-            <div :class="styles.skeleton.contentLine" />
-          </div>
-        </div>
-      </template>
-
-      <template v-else-if="!movieInfo.state.value">
+      <!-- 无本地数据 -->
+      <template v-else-if="!meta">
         <Empty
           :class="styles.states.empty"
-          :description="cinemaMode ? '暂无院线影视信息' : '暂无影片信息，可能番号无法识别'"
+          description="暂无影片信息，请先在影视库详情页完成刮削"
           size="2xl"
         />
       </template>
 
+      <!-- 统一展示影视库详情元数据 -->
       <template v-else>
-        <!-- header -->
-        <div :key="activeSource" :class="styles.header.container">
-          <!-- 标题 -->
-          <div :class="styles.header.title">
-            <span :class="styles.header.titleText">
-              {{ movieInfo.state.value?.title }}
-            </span>
-          </div>
+        <!-- 顶部来源 / 类型 / 评分徽标 -->
+        <div v-if="hasTopBadges" class="flex flex-wrap items-center justify-end gap-1.5">
+          <span
+            v-if="meta.source"
+            class="badge badge-primary badge-soft badge-sm rounded-full"
+          >
+            {{ meta.source }}
+          </span>
+          <span
+            v-if="meta.kind === 'movie' || meta.kind === 'tv'"
+            class="badge badge-ghost badge-sm rounded-full"
+          >
+            {{ meta.kind === 'tv' ? '剧集' : '电影' }}
+          </span>
+          <span
+            v-if="meta.rating"
+            class="badge badge-warning badge-soft badge-sm rounded-full tabular-nums"
+          >
+            {{ `★ ${meta.rating.toFixed(1)}` }}
+          </span>
         </div>
 
+        <!-- 标题 -->
+        <div :class="styles.header.container">
+          <div :class="styles.header.title">
+            <span>{{ meta.title }}</span>
+          </div>
+          <p
+            v-if="meta.originalTitle && meta.originalTitle !== meta.title"
+            class="text-base-content/55 mt-1 text-sm"
+          >
+            {{ meta.originalTitle }}
+          </p>
+        </div>
+
+        <!-- 简介 -->
+        <p
+          v-if="meta.overview"
+          class="text-base-content/80 text-sm leading-6"
+        >
+          {{ meta.overview }}
+        </p>
+
         <!-- 演员列表 -->
-        <div :class="styles.actors.container">
-          <div v-for="actor in movieInfo.state.value?.actors" :key="actor.name" :class="styles.actors.item">
+        <div v-if="meta.actors.length > 0" :class="styles.actors.container">
+          <div v-for="actor in meta.actors" :key="actor.name" :class="styles.actors.item">
             <a
               v-if="actor.url"
               :class="styles.actors.content"
               :href="actor.url"
               target="_blank"
+              rel="noreferrer"
             >
               <div :class="styles.actors.avatarWrapper">
                 <div :class="styles.actors.avatarContainer">
-                  <Image :src="getActorImageSource(actor, movieInfo.state.value?.detailUrl)" :alt="actor.name" :loader="getActorLoader(actor, movieInfo.state.value?.detailUrl)" :fallback="getActorFallback(actor, movieInfo.state.value?.detailUrl)" class="aspect-square w-full rounded-full" fit="cover" @error="movieInfos.loadActorFaces(actor.name)" />
+                  <Image
+                    :src="getActorImageSource(actor)"
+                    :alt="actor.name"
+                    :loader="getActorLoader(actor)"
+                    :fallback="getActorFallback(actor)"
+                    class="aspect-square w-full rounded-full"
+                    fit="cover"
+                  />
                 </div>
                 <span
                   v-if="actor.sex !== undefined"
@@ -218,13 +112,17 @@
                 {{ actor.name }}
               </span>
             </a>
-            <div
-              v-else
-              :class="styles.actors.content"
-            >
+            <div v-else :class="styles.actors.content">
               <div :class="styles.actors.avatarWrapper">
                 <div :class="styles.actors.avatarContainer">
-                  <Image :src="getActorImageSource(actor, movieInfo.state.value?.detailUrl)" :alt="actor.name" :loader="getActorLoader(actor, movieInfo.state.value?.detailUrl)" :fallback="getActorFallback(actor, movieInfo.state.value?.detailUrl)" class="aspect-square w-full rounded-full" fit="cover" @error="movieInfos.loadActorFaces(actor.name)" />
+                  <Image
+                    :src="getActorImageSource(actor)"
+                    :alt="actor.name"
+                    :loader="getActorLoader(actor)"
+                    :fallback="getActorFallback(actor)"
+                    class="aspect-square w-full rounded-full"
+                    fit="cover"
+                  />
                 </div>
                 <span
                   v-if="actor.sex !== undefined"
@@ -243,94 +141,84 @@
           </div>
         </div>
 
-        <!-- content -->
+        <!-- 详细字段 -->
         <div :class="styles.content.container">
-          <div :class="styles.content.item">
-            <span :class="styles.content.label">
-              番号
-            </span>
+          <div v-if="isJav && meta.externalId" :class="styles.content.item">
+            <span :class="styles.content.label">番号</span>
             <span :class="styles.content.value">
-              <a :href="movieInfo.state.value?.detailUrl" target="_blank" :class="styles.content.link">
-                {{ movieInfo.state.value?.avNumber ?? '-' }}
+              <a
+                v-if="meta.detailUrl"
+                :href="meta.detailUrl"
+                target="_blank"
+                rel="noreferrer"
+                :class="styles.content.link"
+              >
+                {{ meta.externalId }}
               </a>
-              <CopyButton
-                v-if="movieInfo.state.value?.avNumber"
-                :text="movieInfo.state.value?.avNumber"
-              />
+              <span v-else>{{ meta.externalId }}</span>
+              <CopyButton :text="meta.externalId" />
             </span>
           </div>
 
           <div :class="styles.content.item">
-            <span :class="styles.content.label">
-              日期
-            </span>
+            <span :class="styles.content.label">{{ isJav ? '日期' : '上映' }}</span>
             <span :class="styles.content.value">
-              {{ format.date(movieInfo.state.value?.date) ?? '-' }}
+              {{ releaseDateText }}
             </span>
           </div>
 
-          <div :class="styles.content.item">
-            <span :class="styles.content.label">
-              时长
-            </span>
+          <div v-if="meta.duration" :class="styles.content.item">
+            <span :class="styles.content.label">时长</span>
             <span :class="styles.content.value">
-              {{ format.duration(movieInfo.state.value?.duration) ?? '-' }}
+              {{ format.duration(meta.duration) ?? '-' }}
             </span>
           </div>
 
           <div :class="styles.content.item">
-            <span :class="styles.content.label">
-              导演
-            </span>
-            <span v-if="!movieInfo.state.value?.director" :class="styles.content.value">-</span>
-            <span v-else :class="styles.content.value">
-              <a v-for="director in movieInfo.state.value?.director" :key="director.name" :href="director.url" target="_blank" :class="styles.content.link">
-                {{ director.name }}
-              </a>
+            <span :class="styles.content.label">导演</span>
+            <span :class="styles.content.value">
+              {{ meta.directors.length > 0 ? meta.directors.join(' / ') : '-' }}
             </span>
           </div>
 
-          <div :class="styles.content.item">
-            <span :class="styles.content.label">
-              片商
-            </span>
-            <span v-if="!movieInfo.state.value?.studio" :class="styles.content.value">-</span>
-            <span v-else :class="styles.content.value">
-              <a v-for="studio in movieInfo.state.value?.studio" :key="studio.name" :href="studio.url" target="_blank" :class="styles.content.link">
-                {{ studio.name }}
-              </a>
-            </span>
+          <div v-if="meta.studio" :class="styles.content.item">
+            <span :class="styles.content.label">片商</span>
+            <span :class="styles.content.value">{{ meta.studio }}</span>
+          </div>
+
+          <div v-if="meta.publisher && meta.publisher !== meta.studio" :class="styles.content.item">
+            <span :class="styles.content.label">发行</span>
+            <span :class="styles.content.value">{{ meta.publisher }}</span>
           </div>
 
           <div :class="styles.content.item">
-            <span :class="styles.content.label">
-              系列
-            </span>
-            <span v-if="!movieInfo.state.value?.series" :class="styles.content.value">-</span>
+            <span :class="styles.content.label">{{ isJav ? '类别' : '类型' }}</span>
+            <span v-if="meta.genres.length === 0" :class="styles.content.value">-</span>
             <span v-else :class="styles.content.value">
-              <a v-for="serie in movieInfo.state.value?.series" :key="serie.name" :href="serie.url" target="_blank" :class="styles.content.badge">
-                {{ serie.name }}
-              </a>
+              <span v-for="genre in meta.genres" :key="genre" :class="styles.content.badge">
+                {{ genre }}
+              </span>
             </span>
           </div>
 
-          <div :class="styles.content.item">
-            <span :class="styles.content.label">
-              类别
-            </span>
-            <span v-if="!movieInfo.state.value?.category" :class="styles.content.value">-</span>
-            <span v-else :class="styles.content.value">
-              <a v-for="category in movieInfo.state.value?.category" :key="category.name" :href="category.url" target="_blank" :class="styles.content.badge">
-                {{ category.name }}
+          <div v-if="!isJav && meta.detailUrl" :class="styles.content.item">
+            <span :class="styles.content.label">详情</span>
+            <span :class="styles.content.value">
+              <a :href="meta.detailUrl" target="_blank" rel="noreferrer" :class="styles.content.link">
+                {{ meta.source || '查看来源' }}
               </a>
             </span>
           </div>
         </div>
 
-        <!-- 缩略图 -->
-        <div ref="movieInfoThumb" :class="styles.thumbnails.container">
+        <!-- 剧照缩略图 -->
+        <div
+          v-if="meta.previews && meta.previews.length > 0"
+          ref="movieInfoThumb"
+          :class="styles.thumbnails.container"
+        >
           <template
-            v-for="(item, index) in movieInfo.state.value?.preview"
+            v-for="(item, index) in meta.previews"
             :key="getPreviewKey(item, index)"
           >
             <a
@@ -341,14 +229,8 @@
               <Image
                 :src="item.raw || item.thumbnail || ''"
                 alt="剧照"
-                :loader="getPreviewLoader(
-                  item,
-                  index,
-                  movieInfo.state.value?.avNumber,
-                  movieInfo.state.value?.title,
-                  movieInfo.state.value?.detailUrl,
-                )"
-                :fallback="getPreviewFallback(item, index, movieInfo.state.value?.detailUrl, getPreviewKey(item, index))"
+                :loader="getPreviewLoader(item, index)"
+                :fallback="getPreviewFallback(item, index, getPreviewKey(item, index))"
                 class="size-full"
                 fit="cover"
                 lazy
@@ -363,7 +245,8 @@
 
 <script lang="ts" setup>
 import type { useDataMovieInfo } from '@/pages/video/data/useDataMovieInfo'
-import { Empty, Image, StatusFeedback } from '@115master/ui'
+import type { MediaActor, MediaPreview } from '@/utils/mediaIndex'
+import { Empty, Image } from '@115master/ui'
 import { format } from '@115master/utils'
 import PhotoSwipe from 'photoswipe'
 import PhotoSwipeLightbox from 'photoswipe/lightbox'
@@ -375,10 +258,9 @@ import {
   watch,
 } from 'vue'
 import { clsx } from '@/utils/clsx'
-import { errorFeedback } from '@/utils/errorFeedback'
 import { createFanzaPreviewLoader, createGMImageFallbackLoader } from '@/utils/imageLoader'
 import { appLogger } from '@/utils/logger'
-import { hasActorFace, normalizeActorName } from '../../data/actorFaces'
+import { normalizeActorName } from '../../data/actorFaces'
 import CopyButton from './components/CopyButton.vue'
 import 'photoswipe/style.css'
 
@@ -388,43 +270,29 @@ const props = defineProps<{
 const logger = appLogger.sub('MovieInfo')
 
 const styles = clsx({
-  // 容器样式
   container: {
     main: 'relative flex flex-col',
-    content: 'flex flex-col gap-8',
+    content: 'flex flex-col gap-6',
   },
-  // Tab 样式
-  tabs: {
-    container: 'tabs tabs-border absolute top-0 right-0',
-    item: 'tab',
-    active: 'tab-active',
-  },
-  // Skeleton
   skeleton: {
-    title: 'skeleton h-14 w-4/5',
+    title: 'skeleton h-10 w-4/5',
     avatar: 'skeleton h-15 w-15 shrink-0 rounded-full',
     name: 'skeleton h-4 w-20',
     contentLine: 'skeleton h-4 w-xs',
   },
-  // 状态样式
   states: {
-    error: 'mx-auto my-20',
     empty: 'mx-auto my-20',
   },
-  // 头部样式
   header: {
-    container: 'mb-6',
-    title: 'text-base-content pr-64 text-xl font-bold break-words break-all',
-    titleText: '',
+    container: '',
+    title: 'text-base-content text-xl font-bold break-words break-all',
   },
-  // 演员
   actors: {
     container: 'flex flex-wrap gap-2',
     item: 'relative w-fit',
     content: 'flex w-full items-center gap-3 no-underline',
     avatarWrapper: 'avatar relative',
     avatarContainer: 'w-18 rounded-full',
-    avatarImage: 'rounded-full',
     name: 'text-base-content pr-2 text-base',
     sexBadge: {
       base: 'text-secondary-content absolute -top-0.5 -right-0.5 flex h-4 w-4 rotate-45 items-center justify-center rounded-full text-xs',
@@ -432,7 +300,6 @@ const styles = clsx({
       male: 'bg-primary/80',
     },
   },
-  // 内容样式
   content: {
     container: 'flex flex-col gap-3',
     item: 'flex gap-2 text-sm',
@@ -441,103 +308,33 @@ const styles = clsx({
     link: 'link',
     badge: 'badge badge-neutral rounded-full',
   },
-  // 缩略图样式
   thumbnails: {
     container:
       'grid grid-cols-3 gap-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-9',
     item: 'aspect-square overflow-hidden hover:opacity-80',
-    image: 'size-full object-cover',
   },
 })
 
 const movieInfoThumb = ref<HTMLElement | null>(null)
 const lightbox = ref<PhotoSwipeLightbox | null>(null)
-const activeSource = ref('javDBState')
+const failedPreviews = ref(new Set<string>())
 
 /** 默认头像（灰色的人形轮廓） */
 const DEFAULT_AVATAR
   = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2NjYyI+PHBhdGggZD0iTTEyIDJDNi40OCAyIDIgNi40OCAyIDEyczQuNDggMTAgMTAgMTAgMTAtNC40OCAxMC0xMFMxNy41MiAyIDEyIDJ6bTAgM2MxLjY2IDAgMyAxLjM0IDMgM3MtMS4zNCAzLTMgMy0zLTEuMzQtMy0zIDEuMzQtMyAzLTN6bTAgMTQuMmMtMi41IDAtNC43MS0xLjI4LTYtMy4yMi4wMy0xLjk5IDQtMy4wOCA2LTMuMDggMS45OSAwIDUuOTcgMS4wOSA2IDMuMDgtMS4yOSAxLjk0LTMuNSAzLjIyLTYgMy4yMnoiLz48L3N2Zz4='
 
-interface ActorImageData {
-  name: string
-  url?: string
-  face?: string
-  faceReferer?: string
-}
-
-const sourceTabs = computed(() => props.movieInfos.sourceTabs.value)
-const cinemaMode = computed(() => props.movieInfos.cinemaMode.value)
-const cinemaInfo = computed(() => props.movieInfos.cinemaState.state.value)
-const cinemaLoading = computed(() => props.movieInfos.cinemaState.isLoading.value)
-const cinemaError = computed(() => props.movieInfos.cinemaState.error.value)
-const showCinemaView = computed(() =>
-  cinemaMode.value && Boolean(cinemaLoading.value || cinemaInfo.value || cinemaError.value),
+const meta = computed(() => props.movieInfos.libraryMetaState.state.value)
+const loading = computed(() => props.movieInfos.libraryMetaState.isLoading.value)
+const isJav = computed(() => meta.value?.kind === 'jav')
+const hasTopBadges = computed(() => Boolean(meta.value && (meta.value.source || meta.value.kind === 'movie' || meta.value.kind === 'tv' || meta.value.rating)))
+const releaseDateText = computed(() =>
+  meta.value?.releaseDate || (meta.value?.year ? String(meta.value.year) : '-'),
 )
 
-/** 把同名演员的各资料源头像合并为有序候选。 */
-function getActorImageCandidates(actor: ActorImageData, detailUrl?: string) {
-  /*
-   * ================================================================================
-   * 步骤1：合并播放器演员头像来源
-   * ================================================================================
-   * 目标：固定按 gfriends、影片资料源、MissAV 排序，不把通用占位图当头像。
-   * 数据源：gfriends 主选头像、播放器资料源演员和 MissAV 后备头像。
-   * 操作：
-   * 1) 用标准化姓名筛选同一演员
-   * 2) 按固定来源优先级去重头像并附带 Cookie 分区
-   */
-  logger.info('开始合并播放器演员头像来源', actor.name)
-
-  /** 1.1 gfriends 优先；影片资料源居中；MissAV 只作最终后备。 */
-  const actorName = normalizeActorName(actor.name)
-  const gfriendsActors = props.movieInfos.gfriendsActorFaces.value.map(candidate => ({
-    actor: candidate,
-    detailUrl: candidate.faceReferer,
-  }))
-  const sourceActors = sourceTabs.value.flatMap(tab =>
-    (tab.state.state.value?.actors ?? []).map(candidate => ({
-      actor: candidate,
-      detailUrl: tab.state.state.value?.detailUrl,
-    })))
-  const missAVActors = hasActorFace(actor.name, props.movieInfos.gfriendsActorFaces.value)
-    ? []
-    : props.movieInfos.missAVActorFaces.value.map(candidate => ({
-        actor: candidate,
-        detailUrl: candidate.faceReferer,
-      }))
-  const matchedActors = [
-    ...gfriendsActors.filter(candidate => normalizeActorName(candidate.actor.name) === actorName),
-    ...sourceActors.filter(candidate => normalizeActorName(candidate.actor.name) === actorName),
-    { actor, detailUrl },
-    ...missAVActors.filter(candidate =>
-      normalizeActorName(candidate.actor.name) === actorName),
-  ]
-
-  /** 1.2 同一 URL 只请求一次，通用无图资源不进入候选链。 */
-  const usedUrls = new Set<string>()
-  const candidates = matchedActors.flatMap(({ actor: candidate, detailUrl: sourceDetailUrl }) => {
-    const face = candidate.face?.trim()
-    if (!face || isPlaceholderActorFace(face) || usedUrls.has(face))
-      return []
-    usedUrls.add(face)
-    const referer = candidate.url || candidate.faceReferer || sourceDetailUrl
-    return [{
-      url: face,
-      referer,
-      cookiePartition: getCookiePartition(referer),
-    }]
-  })
-
-  logger.info('播放器演员头像来源合并完成', actor.name, candidates.length)
-  return candidates
-}
-
-/** 排除来源站点返回的通用无图资源。 */
 function isPlaceholderActorFace(url: string) {
   return /nowprinting|no[-_]?image|no[-_]?photo|placeholder/i.test(url)
 }
 
-/** 从资料页生成 Tampermonkey 分区 Cookie 的顶级站点。 */
 function getCookiePartition(referer?: string) {
   if (!referer)
     return undefined
@@ -551,14 +348,39 @@ function getCookiePartition(referer?: string) {
   }
 }
 
-/** 返回当前演员首选头像地址。 */
-function getActorImageSource(actor: ActorImageData, detailUrl?: string) {
-  return getActorImageCandidates(actor, detailUrl)[0]?.url || DEFAULT_AVATAR
+function getActorImageCandidates(actor: MediaActor) {
+  const actorName = normalizeActorName(actor.name)
+  const gfriendsMatches = props.movieInfos.gfriendsActorFaces.value
+    .filter(candidate => normalizeActorName(candidate.name) === actorName)
+    .map(candidate => ({
+      url: candidate.face?.trim() || '',
+      referer: candidate.url || candidate.faceReferer,
+    }))
+
+  const detailReferer = actor.avatarReferer || actor.url || meta.value?.detailUrl
+  const primary = actor.avatarUrl?.trim()
+    ? [{ url: actor.avatarUrl.trim(), referer: detailReferer }]
+    : []
+
+  const usedUrls = new Set<string>()
+  return [...gfriendsMatches, ...primary].flatMap((candidate) => {
+    if (!candidate.url || isPlaceholderActorFace(candidate.url) || usedUrls.has(candidate.url))
+      return []
+    usedUrls.add(candidate.url)
+    return [{
+      url: candidate.url,
+      referer: candidate.referer,
+      cookiePartition: getCookiePartition(candidate.referer),
+    }]
+  })
 }
 
-/** 为演员头像建立跨来源 GM 加载链。 */
-function getActorLoader(actor: ActorImageData, detailUrl?: string) {
-  const candidates = getActorImageCandidates(actor, detailUrl)
+function getActorImageSource(actor: MediaActor) {
+  return getActorImageCandidates(actor)[0]?.url || DEFAULT_AVATAR
+}
+
+function getActorLoader(actor: MediaActor) {
+  const candidates = getActorImageCandidates(actor)
   return candidates.length
     ? createGMImageFallbackLoader(candidates, {
         transform: { maxHeight: 256, maxWidth: 256 },
@@ -566,9 +388,8 @@ function getActorLoader(actor: ActorImageData, detailUrl?: string) {
     : undefined
 }
 
-/** GM 链全部失败后用无 Referer 原生图片再试一次。 */
-function getActorFallback(actor: ActorImageData, detailUrl?: string) {
-  const urls = getActorImageCandidates(actor, detailUrl).map(candidate => candidate.url)
+function getActorFallback(actor: MediaActor) {
+  const urls = getActorImageCandidates(actor).map(candidate => candidate.url)
   let index = 0
   return () => h('img', {
     alt: actor.name,
@@ -583,67 +404,36 @@ function getActorFallback(actor: ActorImageData, detailUrl?: string) {
   })
 }
 
-interface PreviewImageData {
-  raw?: string
-  thumbnail?: string
-}
-
-/** 返回原图优先、缩略图后备的去重地址。 */
-function getPreviewUrls(item: PreviewImageData) {
+function getPreviewUrls(item: MediaPreview) {
   return Array.from(new Set([item.raw, item.thumbnail].filter(Boolean))) as string[]
 }
 
-/** 合并当前来源和其他资料源中同序号的剧照候选。 */
-function getPreviewCandidates(item: PreviewImageData, index: number, referer?: string) {
-  const sources = [
-    { item, referer },
-    ...sourceTabs.value.flatMap((tab) => {
-      const info = tab.state.state.value
-      const preview = info?.preview?.[index]
-      return preview ? [{ item: preview, referer: info?.detailUrl }] : []
-    }),
-  ]
-  const usedUrls = new Set<string>()
-
-  return sources.flatMap(source => getPreviewUrls(source.item).flatMap((url) => {
-    if (!source.referer || usedUrls.has(url))
-      return []
-    usedUrls.add(url)
-    return [{
-      url,
-      referer: source.referer,
-      cookiePartition: getCookiePartition(source.referer),
-    }]
+function getPreviewCandidates(item: MediaPreview) {
+  const referer = meta.value?.detailUrl
+  return getPreviewUrls(item).map(url => ({
+    url,
+    referer,
+    cookiePartition: getCookiePartition(referer),
   }))
 }
 
-/** 剧照优先尝试 FANZA/DMM 官方图片，再回退当前和其他资料源。 */
-function getPreviewLoader(
-  item: PreviewImageData,
-  index: number,
-  avNumber?: string,
-  title?: string,
-  referer?: string,
-) {
-  const candidates = getPreviewCandidates(item, index, referer)
-  if (!candidates.length || !avNumber)
+function getPreviewLoader(item: MediaPreview, index: number) {
+  const candidates = getPreviewCandidates(item)
+  if (!candidates.length)
     return undefined
-  return createFanzaPreviewLoader({
-    avNumber,
-    title,
-    index,
-    fallbacks: candidates,
-  })
+  if (isJav.value && meta.value?.externalId) {
+    return createFanzaPreviewLoader({
+      avNumber: meta.value.externalId,
+      title: meta.value.title,
+      index,
+      fallbacks: candidates,
+    })
+  }
+  return createGMImageFallbackLoader(candidates)
 }
 
-/** GM 图片链失败后用无 Referer 原生图片逐项回退。 */
-function getPreviewFallback(
-  item: PreviewImageData,
-  index: number,
-  referer: string | undefined,
-  key: string,
-) {
-  const urls = getPreviewCandidates(item, index, referer).map(candidate => candidate.url)
+function getPreviewFallback(item: MediaPreview, _index: number, key: string) {
+  const urls = getPreviewCandidates(item).map(candidate => candidate.url)
   let fallbackIndex = 0
   return () => h('img', {
     alt: '剧照',
@@ -662,74 +452,20 @@ function getPreviewFallback(
   })
 }
 
-const failedPreviews = ref(new Set<string>())
-
-/** 为无缩略图的旧数据提供稳定的剧照键。 */
-function getPreviewKey(
-  item: PreviewImageData,
-  index: number,
-) {
+function getPreviewKey(item: MediaPreview, index: number) {
   return item.thumbnail || item.raw || String(index)
 }
 
 function hidePreview(key: string) {
-  /*
-   * ================================================================================
-   * 步骤2：移除加载失败的剧照
-   * ================================================================================
-   * 目标：图片失败后网格自动收缩，不保留错误文字和空白方块。
-   * 数据源：图片组件发送的失败事件。
-   * 操作：
-   * 1) 记录当前来源失败的剧照键
-   * 2) 触发网格重排
-   */
-  logger.info('开始移除加载失败的剧照', key)
+  logger.info('移除加载失败的剧照', key)
   failedPreviews.value = new Set([...failedPreviews.value, key])
-  logger.info('加载失败的剧照移除完成', key)
 }
 
-const movieInfo = computed(() => {
-  return sourceTabs.value.find(tab => tab.key === activeSource.value)?.state
-    ?? sourceTabs.value[0]!.state
-})
-
-const previewSourceSignature = computed(() => JSON.stringify(sourceTabs.value.map((tab) => {
-  const info = tab.state.state.value
-  return [
-    tab.key,
-    info?.detailUrl,
-    info?.preview?.map(item => [item.thumbnail, item.raw]),
-  ]
-})))
-
 watch(
-  [activeSource, () => movieInfo.value.state.value?.detailUrl, previewSourceSignature],
+  () => [meta.value?.mediaKey, meta.value?.detailUrl, meta.value?.previews?.length],
   () => {
     failedPreviews.value = new Set()
   },
-)
-
-watch(
-  () => sourceTabs.value.map(tab => tab.key).join(','),
-  () => {
-    /*
-     * ================================================================================
-     * 步骤1：同步播放器资料活动来源
-     * ================================================================================
-     * 目标：文件类型切换后默认展示当前可用的最高优先级来源。
-     * 数据源：普通来源和 FC2 专用来源标签。
-     * 操作：
-     * 1) 读取当前标签第一项
-     * 2) 更新活动来源，避免保留已移除标签
-     */
-    logger.info('开始同步播放器资料活动来源')
-
-    // 1.1 专用来源排在第一项；普通番号第一项仍是 JavDB。
-    activeSource.value = sourceTabs.value[0]?.key ?? 'javDBState'
-
-    logger.info('播放器资料活动来源同步完成', activeSource.value)
-  },
-  { immediate: true },
 )
 
 watch(movieInfoThumb, async () => {
@@ -747,26 +483,11 @@ watch(movieInfoThumb, async () => {
   })
   lightbox.value.init()
   lightbox.value.addFilter('domItemData', (itemData, element) => {
-    /*
-     * ================================================================================
-     * 步骤2：复用已加载的剧照打开大图
-     * ================================================================================
-     * 目标：PhotoSwipe 使用 GM 成功取得的 Blob，不再无 Referer 直连外站原图。
-     * 数据源：当前剧照节点内已经完成加载的 img。
-     * 操作：
-     * 1) 用 currentSrc 覆盖远程 href
-     * 2) 同步真实尺寸供 PhotoSwipe 计算缩放
-     */
-    logger.info('开始准备播放器剧照大图')
-
-    /** 2.1 Blob 或原生回退地址均以实际显示结果为准。 */
     const image = element.querySelector('img')
     if (image?.currentSrc || image?.src)
       itemData.src = image.currentSrc || image.src
     itemData.width = image?.naturalWidth
     itemData.height = image?.naturalHeight
-
-    logger.info('播放器剧照大图准备完成', itemData.src)
     return itemData
   })
 })

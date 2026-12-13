@@ -245,7 +245,12 @@ export async function analyzeDuplicateGroupsInWorker(
   videos: IndexedVideo[],
   entries: LibraryEntry[],
   markerDocs: Record<string, MarkerDoc>,
-  options: { chunkSize?: number, signal?: AbortSignal, manualMultiPartMap?: ManualMultiPartMap } = {},
+  options: {
+    chunkSize?: number
+    signal?: AbortSignal
+    manualMultiPartMap?: ManualMultiPartMap
+    manualNotMultiPartKeys?: string[]
+  } = {},
 ): Promise<DuplicateGroup[]> {
   const signal = options.signal
   if (signal?.aborted)
@@ -256,6 +261,9 @@ export async function analyzeDuplicateGroupsInWorker(
     if (worker) {
       try {
         const plainMultiPartMap = toPlainManualMultiPartMap(options.manualMultiPartMap)
+        const plainNotMultiPartKeys = options.manualNotMultiPartKeys?.length
+          ? [...options.manualNotMultiPartKeys]
+          : undefined
         const response = await sendWorkerRequest(
           worker,
           {
@@ -265,6 +273,7 @@ export async function analyzeDuplicateGroupsInWorker(
             entries: entries.map(entry => toRaw(entry)),
             markerDocs: toPlainMarkerDocs(markerDocs),
             ...(plainMultiPartMap ? { manualMultiPartMap: plainMultiPartMap } : {}),
+            ...(plainNotMultiPartKeys ? { manualNotMultiPartKeys: plainNotMultiPartKeys } : {}),
           },
           { signal, timeoutMs: WORKER_TASK_TIMEOUT_MS },
         )

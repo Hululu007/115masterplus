@@ -19,9 +19,11 @@ const {
   isAdImageFile,
   isAdLibraryEntry,
   isAdVideo,
+  isArchiveFile,
   JUNK_EXTENSION_GROUPS,
   normalizeAdMatchMode,
   scanDriveEmptyFolders,
+  scanDriveFolders,
   scanDriveJunkFiles,
 } = await import('../junkScanner')
 
@@ -623,6 +625,133 @@ describe('junkScanner', () => {
       expect(searchFiles).toHaveBeenCalledTimes(AD_IMAGE_SEARCH_KEYWORDS.length)
       expect(results.map(item => item.fid)).toEqual(['img1', 'img2', 'img3'])
       expect(results.every(item => item.category === 'adImage')).toBe(true)
+    })
+  })
+
+  describe('scanDriveFolders (垃圾文件夹与压缩包提醒)', () => {
+    it('identifies archive extensions including split archives', () => {
+      expect(isArchiveFile('backup.zip')).toBe(true)
+      expect(isArchiveFile('pack.7z.001')).toBe(true)
+      expect(isArchiveFile('data.part1.rar')).toBe(true)
+      expect(isArchiveFile('vol.z01')).toBe(true)
+      expect(isArchiveFile('vol.r00')).toBe(true)
+      expect(isArchiveFile('cover.jpg')).toBe(false)
+      expect(isArchiveFile('movie.mp4')).toBe(false)
+    })
+
+    it('detects non-video folders, flags archives, reports only top-most junk folder, and skips folders with video or unreadable subdirs', async () => {
+      const getFilesWithFallback = vi.fn().mockImplementation(async ({ cid }: { cid: string }) => {
+        if (cid === '0') {
+          return {
+            state: true,
+            count: 5,
+            data: [
+              { fc: 0, cid: 'dir-junk', n: '纯广告目录', tu: 100 },
+              { fc: 0, cid: 'dir-archive', n: '含压缩包目录', tu: 101 },
+              { fc: 0, cid: 'dir-has-video', n: '有视频父目录', tu: 102 },
+              { fc: 0, cid: 'dir-empty', n: '纯空目录', tu: 103 },
+              { fc: 0, cid: 'dir-parent-unreadable', n: '含不可读子目录', tu: 104 },
+            ],
+          }
+        }
+        if (cid === 'dir-junk') {
+          return {
+            state: true,
+            count: 4,
+            data: [
+              { fc: 1, fid: 'j1', cid: 'dir-junk', n: 'readme.txt', s: 100 },
+              { fc: 1, fid: 'j2', cid: 'dir-junk', n: 'promo.html', s: 200 },
+              { fc: 1, fid: 'j3', cid: 'dir-junk', n: 'poster.jpg', s: 300 },
+              { fc: 0, cid: 'dir-junk-child', n: '子目录', tu: 110 },
+            ],
+          }
+        }
+        if (cid === 'dir-junk-child') {
+          return {
+            state: true,
+            count: 1,
+            data: [
+              { fc: 1, fid: 'jc1', cid: 'dir-junk-child', n: 'link.url', s: 50 },
+            ],
+          }
+        }
+        if (cid === 'dir-archive') {
+          return {
+            state: true,
+            count: 3,
+            data: [
+              { fc: 1, fid: 'a1', cid: 'dir-archive', n: 'cover.jpg', s: 500 },
+              { fc: 1, fid: 'a2', cid: 'dir-archive', n: 'bundle.zip', s: 4000 },
+              { fc: 1, fid: 'a3', cid: 'dir-archive', n: 'part.7z.001', s: 6000 },
+            ],
+          }
+        }
+        if (cid === 'dir-has-video') {
+          return {
+            state: true,
+            count: 2,
+            data: [
+              { fc: 1, fid: 'hv1', cid: 'dir-has-video', n: 'info.txt', s: 100 },
+              { fc: 0, cid: 'dir-video-child', n: '正片', tu: 120 },
+            ],
+          }
+        }
+        if (cid === 'dir-video-child') {
+          return {
+            state: true,
+            count: 1,
+            data: [
+              { fc: 1, fid: 'vc1', cid: 'dir-video-child', n: 'movie.iso', s: 9000 },
+            ],
+          }
+        }
+        if (cid === 'dir-empty')
+          return { state: true, count: 0, data: [] }
+        if (cid === 'dir-parent-unreadable') {
+          return {
+            state: true,
+            count: 2,
+            data: [
+              { fc: 1, fid: 'pu1', cid: 'dir-parent-unreadable', n: 'note.txt', s: 10 },
+              { fc: 0, cid: 'dir-bad-child', n: '无权限子目录', tu: 130 },
+            ],
+          }
+        }
+        if (cid === 'dir-bad-child')
+          return { state: false, data: [] }
+        return { state: true, count: 0, data: [] }
+      })
+
+      const driveApi = {
+        getFilesWithFallback,
+        searchFiles: vi.fn(),
+      } as unknown as JunkScannerDriveApi
+
+      const results = await scanDriveFolders({
+        rootCids: ['0'],
+        includeEmptyFolders: true,
+        includeJunkFolders: true,
+        pageDelayMs: 0,
+        driveApi,
+      })
+
+      const emptyItems = results.filter(item => item.category === 'emptyFolder')
+      const junkItems = results.filter(item => item.category === 'junkFolder')
+
+      expect(emptyItems.map(i => i.fid)).toEqual(['dir-empty'])
+      expect(junkItems.map(i => i.fid)).toEqual(['dir-junk', 'dir-archive'])
+
+      const plainJunk = junkItems.find(i => i.fid === 'dir-junk')!
+      expect(plainJunk.fileCount).toBe(4)
+      expect(plainJunk.size).toBe(650)
+      expect(plainJunk.hasArchive).toBeUndefined()
+
+      const archiveJunk = junkItems.find(i => i.fid === 'dir-archive')!
+      expect(archiveJunk.hasArchive).toBe(true)
+      expect(archiveJunk.archiveCount).toBe(2)
+      expect(archiveJunk.fileCount).toBe(3)
+      expect(archiveJunk.size).toBe(10500)
+      expect(archiveJunk.reason).toContain('含 2 个压缩包')
     })
   })
 })

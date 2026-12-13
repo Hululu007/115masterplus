@@ -58,6 +58,7 @@ function buildGroup(
   fidToMediaKey: Map<string, string>,
   markerDocs?: Record<string, MarkerDoc>,
   mediaKey?: string,
+  forceNotMultiPart = false,
 ): DuplicateGroup {
   const scored = items
     .map((video): DuplicateFileCandidate => {
@@ -92,7 +93,7 @@ function buildGroup(
     files,
     totalSize,
     reclaimableSize: Math.max(0, totalSize - keptSize),
-    suspectedMultiPart: kind === 'sha1' || hasUniformSha1(files)
+    suspectedMultiPart: forceNotMultiPart || kind === 'sha1' || hasUniformSha1(files)
       ? false
       : isSuspectedMultiPartGroup(files.map(f => f.name)),
     ...(allAdJunk ? { allAdJunk: true } : {}),
@@ -345,10 +346,13 @@ function stripSectionPrefix(mediaKey: string): string {
 function resolveAvDuplicateKey(
   video: IndexedVideo,
   fidToMediaKey: ReadonlyMap<string, string>,
+  manualNotMultiPartSet?: ReadonlySet<string>,
 ): string | null {
+  const entryKey = fidToMediaKey.get(video.fid)
+  if (entryKey && manualNotMultiPartSet?.has(entryKey))
+    return entryKey
   if (isEpisodicSeriesFilename(video.name))
     return null
-  const entryKey = fidToMediaKey.get(video.fid)
   if (entryKey) {
     const unprefixed = stripSectionPrefix(entryKey)
     if (
@@ -394,9 +398,11 @@ function isConfirmedManualMultiPartGroup(
   mediaKey: string | undefined,
   manualMultiPartMap?: ManualMultiPartMap,
 ): boolean {
-  if (!mediaKey || !manualMultiPartMap)
+  if (!manualMultiPartMap)
     return false
-  return isExactConfirmedMultiPartFiles(list, manualMultiPartMap[mediaKey])
+  if (mediaKey && isExactConfirmedMultiPartFiles(list, manualMultiPartMap[mediaKey]))
+    return true
+  return Object.values(manualMultiPartMap).some(fids => isExactConfirmedMultiPartFiles(list, fids))
 }
 
 function isConfirmedManualMultiPartByFidMap(
@@ -407,19 +413,33 @@ function isConfirmedManualMultiPartByFidMap(
   if (!manualMultiPartMap || list.length < 2)
     return false
   const mediaKey = fidToMediaKey.get(list[0]!.fid)
-  if (!mediaKey)
+  if (mediaKey && list.every(item => fidToMediaKey.get(item.fid) === mediaKey)) {
+    if (isExactConfirmedMultiPartFiles(list, manualMultiPartMap[mediaKey]))
+      return true
+  }
+  return Object.values(manualMultiPartMap).some(fids => isExactConfirmedMultiPartFiles(list, fids))
+}
+
+function isGroupForcedNotMultiPart(
+  list: ReadonlyArray<Pick<IndexedVideo, 'fid'>>,
+  fidToMediaKey: ReadonlyMap<string, string>,
+  manualNotMultiPartSet: ReadonlySet<string>,
+): boolean {
+  if (manualNotMultiPartSet.size === 0)
     return false
-  if (!list.every(item => fidToMediaKey.get(item.fid) === mediaKey))
-    return false
-  return isExactConfirmedMultiPartFiles(list, manualMultiPartMap[mediaKey])
+  return list.some((item) => {
+    const key = fidToMediaKey.get(item.fid)
+    return Boolean(key && manualNotMultiPartSet.has(key))
+  })
 }
 
 export function analyzeDuplicateGroups(
   videos: IndexedVideo[],
   entries: LibraryEntry[],
   markerDocs?: Record<string, MarkerDoc>,
-  options?: { manualMultiPartMap?: ManualMultiPartMap },
+  options?: { manualMultiPartMap?: ManualMultiPartMap, manualNotMultiPartKeys?: ReadonlyArray<string> },
 ): DuplicateGroup[] {
+  const manualNotMultiPartSet = new Set(options?.manualNotMultiPartKeys ?? [])
   const fidToMediaKey = new Map<string, string>()
   const mediaKeyToTitle = new Map<string, string>()
 
@@ -448,19 +468,32 @@ export function analyzeDuplicateGroups(
 
   const sha1Signatures = new Set(sha1Groups.map(g => signatureOf(g.files)))
 
-  const avBuckets = groupByKey(videos, video => resolveAvDuplicateKey(video, fidToMediaKey))
+  const avBuckets = groupByKey(videos, video => resolveAvDuplicateKey(video, fidToMediaKey, manualNotMultiPartSet))
 
   const avGroups = Array.from(avBuckets.entries())
-    .filter(([mediaKey, list]) => (
-      list.length >= 2
-      && !sha1Signatures.has(signatureOf(list))
-      && !isLikelyFalsePositiveAvGroup(list)
-      && !isSameFolderEpisodeGroup(list)
-      && !isConfirmedManualMultiPartGroup(list, mediaKey, options?.manualMultiPartMap)
-    ))
+    .filter(([mediaKey, list]) => {
+      const forcedNotMultiPart = manualNotMultiPartSet.has(mediaKey)
+      return (
+        list.length >= 2
+        && !sha1Signatures.has(signatureOf(list))
+        && (forcedNotMultiPart || !isLikelyFalsePositiveAvGroup(list))
+        && (forcedNotMultiPart || !isSameFolderEpisodeGroup(list))
+        && !isConfirmedManualMultiPartGroup(list, mediaKey, options?.manualMultiPartMap)
+      )
+    })
     .map(([mediaKey, list]) => {
       const title = mediaKeyToTitle.get(mediaKey) ?? list[0].avNumber ?? list[0].name
-      return buildGroup(`av:${mediaKey}`, 'avNumber', title, mediaKey, list, fidToMediaKey, markerDocs, mediaKey)
+      return buildGroup(
+        `av:${mediaKey}`,
+        'avNumber',
+        title,
+        mediaKey,
+        list,
+        fidToMediaKey,
+        markerDocs,
+        mediaKey,
+        manualNotMultiPartSet.has(mediaKey),
+      )
     })
 
   const editionBuckets = groupByKey(videos, (video) => {
@@ -472,10 +505,11 @@ export function analyzeDuplicateGroups(
 
   const editionGroups = Array.from(editionBuckets.entries())
     .filter(([, list]) => {
+      const forcedNotMultiPart = isGroupForcedNotMultiPart(list, fidToMediaKey, manualNotMultiPartSet)
       if (
         list.length < 2
         || sha1Signatures.has(signatureOf(list))
-        || isSameFolderEpisodeGroup(list)
+        || (!forcedNotMultiPart && isSameFolderEpisodeGroup(list))
         || isConfirmedManualMultiPartByFidMap(list, fidToMediaKey, options?.manualMultiPartMap)
       ) {
         return false
@@ -527,15 +561,28 @@ export function analyzeDuplicateGroups(
   })
 
   const similarGroups = collectSimilarBuckets(unnumbered)
-    .filter(list => (
-      !sha1Signatures.has(signatureOf(list))
-      && !isSameFolderEpisodeGroup(list)
-      && !isConfirmedManualMultiPartByFidMap(list, fidToMediaKey, options?.manualMultiPartMap)
-    ))
+    .filter((list) => {
+      const forcedNotMultiPart = isGroupForcedNotMultiPart(list, fidToMediaKey, manualNotMultiPartSet)
+      return (
+        !sha1Signatures.has(signatureOf(list))
+        && (forcedNotMultiPart || !isSameFolderEpisodeGroup(list))
+        && !isConfirmedManualMultiPartByFidMap(list, fidToMediaKey, options?.manualMultiPartMap)
+      )
+    })
     .map((list) => {
       const stem = normalizeStem(list[0].name)
       const key = stem.length >= 2 ? stem : `${list[0].size}:${Math.round(list[0].duration)}`
-      return buildGroup(`similar:${list[0].fid}`, 'similar', list[0].name, key, list, fidToMediaKey, markerDocs)
+      return buildGroup(
+        `similar:${list[0].fid}`,
+        'similar',
+        list[0].name,
+        key,
+        list,
+        fidToMediaKey,
+        markerDocs,
+        undefined,
+        isGroupForcedNotMultiPart(list, fidToMediaKey, manualNotMultiPartSet),
+      )
     })
 
   return [...sha1Groups, ...avGroups, ...editionGroups, ...tvEpisodeGroups, ...similarGroups].sort(
@@ -559,10 +606,11 @@ export async function analyzeDuplicateGroupsAsync(
   videos: IndexedVideo[],
   entries: LibraryEntry[],
   markerDocs?: Record<string, MarkerDoc>,
-  options: { chunkSize?: number, signal?: AbortSignal, manualMultiPartMap?: ManualMultiPartMap } = {},
+  options: { chunkSize?: number, signal?: AbortSignal, manualMultiPartMap?: ManualMultiPartMap, manualNotMultiPartKeys?: ReadonlyArray<string> } = {},
 ): Promise<DuplicateGroup[]> {
   const chunkSize = Math.max(50, options.chunkSize ?? 400)
   const signal = options.signal
+  const manualNotMultiPartSet = new Set(options.manualNotMultiPartKeys ?? [])
   throwIfAborted(signal)
 
   const fidToMediaKey = new Map<string, string>()
@@ -610,7 +658,7 @@ export async function analyzeDuplicateGroupsAsync(
         tvEpisodeBuckets.set(tvInfo.key, { title: tvInfo.title, items: [video] })
     }
 
-    const avKey = resolveAvDuplicateKey(video, fidToMediaKey)
+    const avKey = resolveAvDuplicateKey(video, fidToMediaKey, manualNotMultiPartSet)
     if (avKey) {
       const list = avBuckets.get(avKey)
       if (list)
@@ -656,17 +704,28 @@ export async function analyzeDuplicateGroupsAsync(
   }
 
   for (const [mediaKey, list] of avBuckets.entries()) {
+    const forcedNotMultiPart = manualNotMultiPartSet.has(mediaKey)
     if (
       list.length < 2
       || sha1Signatures.has(signatureOf(list))
-      || isLikelyFalsePositiveAvGroup(list)
-      || isSameFolderEpisodeGroup(list)
+      || (!forcedNotMultiPart && isLikelyFalsePositiveAvGroup(list))
+      || (!forcedNotMultiPart && isSameFolderEpisodeGroup(list))
       || isConfirmedManualMultiPartGroup(list, mediaKey, options?.manualMultiPartMap)
     ) {
       continue
     }
     const title = mediaKeyToTitle.get(mediaKey) ?? list[0].avNumber ?? list[0].name
-    groups.push(buildGroup(`av:${mediaKey}`, 'avNumber', title, mediaKey, list, fidToMediaKey, markerDocs, mediaKey))
+    groups.push(buildGroup(
+      `av:${mediaKey}`,
+      'avNumber',
+      title,
+      mediaKey,
+      list,
+      fidToMediaKey,
+      markerDocs,
+      mediaKey,
+      forcedNotMultiPart,
+    ))
     builtCount += 1
     if (builtCount % chunkSize === 0) {
       await yieldMainThread()
@@ -675,10 +734,11 @@ export async function analyzeDuplicateGroupsAsync(
   }
 
   for (const [workKey, list] of editionBuckets.entries()) {
+    const forcedNotMultiPart = isGroupForcedNotMultiPart(list, fidToMediaKey, manualNotMultiPartSet)
     if (
       list.length < 2
       || sha1Signatures.has(signatureOf(list))
-      || isSameFolderEpisodeGroup(list)
+      || (!forcedNotMultiPart && isSameFolderEpisodeGroup(list))
       || isConfirmedManualMultiPartByFidMap(list, fidToMediaKey, options?.manualMultiPartMap)
     ) {
       continue
@@ -721,16 +781,27 @@ export async function analyzeDuplicateGroupsAsync(
 
   const similarBuckets = await collectSimilarBucketsAsync(unnumbered, chunkSize, signal)
   for (const list of similarBuckets) {
+    const forcedNotMultiPart = isGroupForcedNotMultiPart(list, fidToMediaKey, manualNotMultiPartSet)
     if (
       sha1Signatures.has(signatureOf(list))
-      || isSameFolderEpisodeGroup(list)
+      || (!forcedNotMultiPart && isSameFolderEpisodeGroup(list))
       || isConfirmedManualMultiPartByFidMap(list, fidToMediaKey, options?.manualMultiPartMap)
     ) {
       continue
     }
     const stem = normalizeStem(list[0].name)
     const key = stem.length >= 2 ? stem : `${list[0].size}:${Math.round(list[0].duration)}`
-    groups.push(buildGroup(`similar:${list[0].fid}`, 'similar', list[0].name, key, list, fidToMediaKey, markerDocs))
+    groups.push(buildGroup(
+      `similar:${list[0].fid}`,
+      'similar',
+      list[0].name,
+      key,
+      list,
+      fidToMediaKey,
+      markerDocs,
+      undefined,
+      forcedNotMultiPart,
+    ))
     builtCount += 1
     if (builtCount % chunkSize === 0) {
       await yieldMainThread()

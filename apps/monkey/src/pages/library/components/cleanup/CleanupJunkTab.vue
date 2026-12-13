@@ -27,6 +27,10 @@
             <input v-model="scanCategories.emptyFolder" type="checkbox" class="checkbox checkbox-xs">
             <span>空文件夹（不含系统保护目录）</span>
           </label>
+          <label class="flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]">
+            <input v-model="scanCategories.junkFolder" type="checkbox" class="checkbox checkbox-xs">
+            <span>垃圾文件夹（无视频内容 · 含压缩包会标记提醒）</span>
+          </label>
         </div>
 
         <div class="flex items-center gap-2">
@@ -306,10 +310,17 @@
             <span class="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-[#F4F4F5]" :title="item.name">
               <Icon v-if="item.isFolder" :name="I.FOLDER_OPEN" class="text-warning shrink-0 text-sm" />
               <span class="truncate">{{ item.name }}</span>
+              <span
+                v-if="item.hasArchive"
+                class="shrink-0 rounded-md border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                :title="`包含 ${item.archiveCount ?? 1} 个压缩包，请先打开检查`"
+              >
+                含压缩包 · 请检查
+              </span>
             </span>
             <div class="flex flex-wrap items-center gap-3 text-[11px] text-[#71717A] tabular-nums">
               <span>{{ junkCategoryLabel(item.category) }} · {{ item.reason }}</span>
-              <span v-if="!item.isFolder">{{ format.fileSize(item.size) }}</span>
+              <span v-if="!item.isFolder || (item.category === 'junkFolder' && item.size > 0)">{{ format.fileSize(item.size) }}</span>
               <span v-if="item.duration && item.duration > 0">{{ formatTime(item.duration) }}</span>
               <span v-if="item.mtime > 0">{{ format.dateTime(item.mtime) }}</span>
             </div>
@@ -359,14 +370,35 @@
             <span>播放</span>
           </Button>
           <Button
+            v-if="item.category === 'junkFolder'"
+            size="xs"
+            variant="ghost"
+            class="rounded-full text-[#F4F4F5] hover:bg-white/10"
+            title="打开该文件夹检查内部文件"
+            @click="openNativeFolder(item.fid)"
+          >
+            打开检查
+          </Button>
+          <Button
             size="xs"
             variant="ghost"
             class="max-w-52 rounded-full sm:max-w-64"
             :title="folderPaths.getTooltip(item.cid)"
-            @click="openNativeFolder(item.cid)"
+            @click="openNativeFolder(item.isFolder ? item.fid : item.cid)"
           >
             <Icon :name="I.FOLDER_OPEN" class="shrink-0 text-xs" />
             <span class="min-w-0 truncate">{{ folderPaths.getLabel(item.cid) }}</span>
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            class="rounded-full text-[#F43F5E] hover:bg-[#F43F5E]/10"
+            :disabled="deletingFid === item.fid"
+            title="直接移入 115 回收站"
+            @click="emit('deleteItem', { fid: item.fid, cid: item.cid, name: item.name, size: item.size, isFolder: item.isFolder, hasArchive: item.hasArchive })"
+          >
+            <Icon :name="I.DELETE" class="text-xs" />
+            <span>{{ deletingFid === item.fid ? '删除中...' : '删除' }}</span>
           </Button>
         </div>
       </div>
@@ -501,10 +533,12 @@ import {
 
 const props = defineProps<{
   active: boolean
+  deletingFid?: string | null
 }>()
 
 const emit = defineEmits<{
   playVideo: [pickCode: string]
+  deleteItem: [target: { fid: string, cid: string, name: string, size: number, isFolder?: boolean, hasArchive?: boolean }]
 }>()
 
 const store = useMediaLibraryStore()
@@ -518,6 +552,7 @@ const scanCategories = reactive({
   adImage: true,
   adVideo: true,
   emptyFolder: true,
+  junkFolder: true,
 })
 const adDurationDraft = ref<number | string>(store.adFilterOptions.maxDurationSec)
 const adSizeDraft = ref<number | string>(store.adFilterOptions.maxSizeMB)
@@ -660,6 +695,7 @@ const junkCategoryTabs = computed(() => [
   { value: 'textMagnet' as const, label: '文本/磁力/种子', count: allJunkItems.value.filter(i => i.category === 'textMagnet').length },
   { value: 'executable' as const, label: '安装包/脚本', count: allJunkItems.value.filter(i => i.category === 'executable').length },
   { value: 'emptyFolder' as const, label: '空文件夹', count: allJunkItems.value.filter(i => i.category === 'emptyFolder').length },
+  { value: 'junkFolder' as const, label: '垃圾文件夹', count: allJunkItems.value.filter(i => i.category === 'junkFolder').length },
 ])
 
 const visibleJunkItems = computed(() => {
@@ -746,6 +782,8 @@ function junkCategoryLabel(cat: JunkCategory): string {
     return '文本/磁力'
   if (cat === 'emptyFolder')
     return '空文件夹'
+  if (cat === 'junkFolder')
+    return '垃圾文件夹'
   return '安装包/脚本'
 }
 
@@ -860,8 +898,8 @@ async function startJunkScan() {
   if (scanCategories.executable)
     suffixes.push(...JUNK_EXTENSION_GROUPS.executable)
 
-  if (suffixes.length === 0 && !scanCategories.adImage && !scanCategories.emptyFolder) {
-    toast.info('已刷新本地疑似广告短视频列表（如需扫描网盘文件或空文件夹请勾选对应类型）')
+  if (suffixes.length === 0 && !scanCategories.adImage && !scanCategories.emptyFolder && !scanCategories.junkFolder) {
+    toast.info('已刷新本地疑似广告短视频列表（如需扫描网盘文件或文件夹请勾选对应类型）')
     return
   }
 
@@ -875,7 +913,7 @@ async function startJunkScan() {
   junkScanProgress.totalSuffixes = suffixes.length
     + (scanCategories.textMagnet ? 1 : 0)
     + (scanCategories.adImage ? AD_IMAGE_SEARCH_KEYWORDS.length : 0)
-    + (scanCategories.emptyFolder ? 1 : 0)
+    + ((scanCategories.emptyFolder || scanCategories.junkFolder) ? 1 : 0)
   junkScanProgress.currentLabel = ''
   junkScanProgress.found = 0
 
@@ -886,6 +924,7 @@ async function startJunkScan() {
       includeMagnetSearch: scanCategories.textMagnet,
       includeAdImages: scanCategories.adImage,
       includeEmptyFolders: scanCategories.emptyFolder,
+      includeJunkFolders: scanCategories.junkFolder,
       ...(emptyFolderRootCids.length > 0 ? { emptyFolderRootCids } : {}),
       excludedFids: store.nonJunkFidSet,
       excludedCids: store.effectiveNonJunkCidSet,

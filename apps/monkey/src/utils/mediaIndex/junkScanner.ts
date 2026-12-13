@@ -36,6 +36,71 @@ export type JunkScannerDriveApi = Pick<typeof drive115.file, 'getFilesWithFallba
 
 const PAGE_LIMIT = 200
 
+const VIDEO_FILE_EXTENSIONS = new Set([
+  'mp4',
+  'mkv',
+  'avi',
+  'mov',
+  'wmv',
+  'flv',
+  'webm',
+  'm4v',
+  'mpg',
+  'mpeg',
+  'ts',
+  'm2ts',
+  'rmvb',
+  'rm',
+  '3gp',
+  'iso',
+  'vob',
+  'f4v',
+  'asf',
+  'ogv',
+  'divx',
+  'm4s',
+  'bdmv',
+])
+
+const ARCHIVE_FILE_EXTENSIONS = new Set([
+  'zip',
+  'rar',
+  '7z',
+  'tar',
+  'gz',
+  'tgz',
+  'bz2',
+  'xz',
+  'zst',
+  'cab',
+  'arj',
+  'lzh',
+])
+
+const SPLIT_ARCHIVE_RE = /\.(?:zip|rar|7z|tar|gz|tgz|bz2|xz|zst)(?:\.\d{1,3})?$/i
+const SPLIT_ARCHIVE_EXT_RE = /^[zr]\d{2}$/i
+
+/** 判断文件名/图标后缀是否为压缩包（含分卷压缩） */
+export function isArchiveFile(name: string, ico?: string): boolean {
+  const lowerIco = (ico ?? '').trim().toLowerCase()
+  if (ARCHIVE_FILE_EXTENSIONS.has(lowerIco) || SPLIT_ARCHIVE_EXT_RE.test(lowerIco))
+    return true
+  const ext = extractExtension(name)
+  if (ARCHIVE_FILE_EXTENSIONS.has(ext) || SPLIT_ARCHIVE_EXT_RE.test(ext))
+    return true
+  return SPLIT_ARCHIVE_RE.test(name.trim())
+}
+
+function isDriveVideoItem(raw: RawJunkDriveItem): boolean {
+  if (raw.iv === 1 || raw.iv === '1')
+    return true
+  const lowerIco = (raw.ico ?? '').trim().toLowerCase()
+  if (VIDEO_FILE_EXTENSIONS.has(lowerIco))
+    return true
+  const name = typeof raw.n === 'string' ? raw.n : ''
+  return VIDEO_FILE_EXTENSIONS.has(extractExtension(name))
+}
+
 function extractExtension(name: string): string {
   const dot = name.lastIndexOf('.')
   if (dot <= 0 || dot === name.length - 1)
@@ -197,11 +262,30 @@ function collectPageJunkItems(
   return { pageAdded, sawNewRawFid }
 }
 
+interface FolderScanNode {
+  cid: string
+  parentCid: string
+  name: string
+  mtime: number
+  isRoot: boolean
+  unreadable: boolean
+  totalItemsSeen: number
+  reportedCount: number
+  directFileCount: number
+  directTotalSize: number
+  directHasVideo: boolean
+  directArchiveCount: number
+  childCids: string[]
+}
+
 /**
- * 广度优先扫描指定根目录下的空文件夹（自动跳过根目录与系统保护目录，不可读目录视作非空）
+ * 广度优先扫描指定根目录下的空文件夹与垃圾文件夹（无视频内容的目录，含压缩包时标注提示）
  */
-export async function scanDriveEmptyFolders(options: {
+export async function scanDriveFolders(options: {
   rootCids?: string[]
+  includeEmptyFolders?: boolean
+  includeJunkFolders?: boolean
+  excludedCids?: ReadonlySet<string>
   signal?: AbortSignal
   pageDelayMs?: number
   maxFolders?: number
@@ -209,6 +293,11 @@ export async function scanDriveEmptyFolders(options: {
   onProgress?: (p: { scannedFolders: number, found: number }) => void
   driveApi?: JunkScannerDriveApi
 }): Promise<JunkFileItem[]> {
+  const includeEmptyFolders = options.includeEmptyFolders ?? true
+  const includeJunkFolders = options.includeJunkFolders ?? false
+  if (!includeEmptyFolders && !includeJunkFolders)
+    return []
+
   const api = options.driveApi ?? drive115.file
   const pageDelayMs = options.pageDelayMs ?? 120
   const maxFolders = options.maxFolders ?? 2000
@@ -226,6 +315,8 @@ export async function scanDriveEmptyFolders(options: {
   }
 
   const visited = new Set<string>()
+  const nodeMap = new Map<string, FolderScanNode>()
+  const visitOrder: FolderScanNode[] = []
   const queue: QueueNode[] = rootCids.map(cid => ({
     cid,
     parentCid: '',
@@ -237,18 +328,32 @@ export async function scanDriveEmptyFolders(options: {
 
   while (queue.length > 0 && visited.size < maxFolders) {
     throwIfAborted(options.signal)
-    const node = queue.shift()!
-    if (visited.has(node.cid))
+    const entry = queue.shift()!
+    if (visited.has(entry.cid))
       continue
-    visited.add(node.cid)
+    if (!entry.isRoot && options.excludedCids?.has(entry.cid))
+      continue
+    visited.add(entry.cid)
 
-    let offset = 0
-    let unreadable = false
-    let totalItemsSeen = 0
-    let reportedCount = 0
+    const node: FolderScanNode = {
+      cid: entry.cid,
+      parentCid: entry.parentCid,
+      name: entry.name,
+      mtime: entry.mtime,
+      isRoot: entry.isRoot,
+      unreadable: false,
+      totalItemsSeen: 0,
+      reportedCount: 0,
+      directFileCount: 0,
+      directTotalSize: 0,
+      directHasVideo: false,
+      directArchiveCount: 0,
+      childCids: [],
+    }
     const childFolders: QueueNode[] = []
 
     try {
+      let offset = 0
       while (true) {
         throwIfAborted(options.signal)
         const res = await api.getFilesWithFallback(
@@ -264,31 +369,44 @@ export async function scanDriveEmptyFolders(options: {
           options.signal,
         )
         if (res.state === false) {
-          unreadable = true
+          node.unreadable = true
           break
         }
 
         const list = Array.isArray(res.data) ? res.data : []
-        totalItemsSeen += list.length
+        node.totalItemsSeen += list.length
         const countNum = Number((res as { count?: unknown }).count)
-        if (Number.isFinite(countNum) && countNum > reportedCount)
-          reportedCount = countNum
+        if (Number.isFinite(countNum) && countNum > node.reportedCount)
+          node.reportedCount = countNum
 
         for (const item of list) {
           const raw = item as RawJunkDriveItem
-          if (raw.fc !== 0 && raw.fc !== '0')
+          if (raw.fc === 0 || raw.fc === '0') {
+            const childCid = raw.cid !== undefined && raw.cid !== null ? String(raw.cid).trim() : ''
+            const childName = typeof raw.n === 'string' ? raw.n : ''
+            if (!childCid || !childName)
+              continue
+            node.childCids.push(childCid)
+            if (!visited.has(childCid)) {
+              childFolders.push({
+                cid: childCid,
+                parentCid: node.cid,
+                name: childName,
+                mtime: Number(raw.tu || raw.t) || 0,
+                isRoot: false,
+              })
+            }
             continue
-          const childCid = raw.cid !== undefined && raw.cid !== null ? String(raw.cid).trim() : ''
-          const childName = typeof raw.n === 'string' ? raw.n : ''
-          if (!childCid || !childName || visited.has(childCid))
-            continue
-          childFolders.push({
-            cid: childCid,
-            parentCid: node.cid,
-            name: childName,
-            mtime: Number(raw.tu || raw.t) || 0,
-            isRoot: false,
-          })
+          }
+
+          const size = typeof raw.s === 'number' ? raw.s : Number(raw.s) || 0
+          const fileName = typeof raw.n === 'string' ? raw.n : ''
+          node.directFileCount += 1
+          node.directTotalSize += size
+          if (isDriveVideoItem(raw))
+            node.directHasVideo = true
+          else if (isArchiveFile(fileName, raw.ico))
+            node.directArchiveCount += 1
         }
 
         if (list.length < PAGE_LIMIT)
@@ -300,12 +418,23 @@ export async function scanDriveEmptyFolders(options: {
     catch (error) {
       if (isAbortLikeError(error, options.signal))
         throw error
-      unreadable = true
+      node.unreadable = true
     }
 
-    if (!unreadable) {
+    nodeMap.set(node.cid, node)
+    visitOrder.push(node)
+
+    if (!node.unreadable) {
       const isProtected = PROTECTED_FOLDER_NAMES.has(node.name.trim().toLowerCase())
-      if (!node.isRoot && node.cid !== '0' && node.parentCid && totalItemsSeen === 0 && reportedCount === 0 && !isProtected) {
+      if (
+        includeEmptyFolders
+        && !node.isRoot
+        && node.cid !== '0'
+        && node.parentCid
+        && node.totalItemsSeen === 0
+        && node.reportedCount === 0
+        && !isProtected
+      ) {
         const emptyItem: JunkFileItem = {
           fid: node.cid,
           cid: node.parentCid,
@@ -338,7 +467,125 @@ export async function scanDriveEmptyFolders(options: {
       await delayWithAbort(pageDelayMs, options.signal)
   }
 
+  if (includeJunkFolders) {
+    interface SubtreeStats {
+      hasUnreadable: boolean
+      hasVideo: boolean
+      fileCount: number
+      totalSize: number
+      archiveCount: number
+      isEmpty: boolean
+      isJunkFolder: boolean
+    }
+    const statsMap = new Map<string, SubtreeStats>()
+
+    for (let i = visitOrder.length - 1; i >= 0; i -= 1) {
+      const node = visitOrder[i]!
+      let hasUnreadable = node.unreadable
+      let hasVideo = node.directHasVideo
+      let fileCount = node.directFileCount
+      let totalSize = node.directTotalSize
+      let archiveCount = node.directArchiveCount
+
+      for (const childCid of node.childCids) {
+        const childStats = statsMap.get(childCid)
+        if (!childStats) {
+          hasUnreadable = true
+          continue
+        }
+        if (childStats.hasUnreadable)
+          hasUnreadable = true
+        if (childStats.hasVideo)
+          hasVideo = true
+        fileCount += childStats.fileCount
+        totalSize += childStats.totalSize
+        archiveCount += childStats.archiveCount
+      }
+
+      const isEmpty = !node.unreadable && node.totalItemsSeen === 0 && node.reportedCount === 0
+      statsMap.set(node.cid, {
+        hasUnreadable,
+        hasVideo,
+        fileCount,
+        totalSize,
+        archiveCount,
+        isEmpty,
+        isJunkFolder: !hasUnreadable && !hasVideo && !isEmpty,
+      })
+    }
+
+    const emittedJunkCids = new Set<string>()
+    const junkBatch: JunkFileItem[] = []
+
+    for (const node of visitOrder) {
+      const stats = statsMap.get(node.cid)
+      if (!stats?.isJunkFolder)
+        continue
+      const isProtected = PROTECTED_FOLDER_NAMES.has(node.name.trim().toLowerCase())
+      if (node.isRoot || node.cid === '0' || !node.parentCid || isProtected)
+        continue
+      if (options.excludedCids?.has(node.cid))
+        continue
+      if (emittedJunkCids.has(node.parentCid)) {
+        emittedJunkCids.add(node.cid)
+        continue
+      }
+
+      emittedJunkCids.add(node.cid)
+      const hasArchive = stats.archiveCount > 0
+      const reason = hasArchive
+        ? `无视频内容（含 ${stats.archiveCount} 个压缩包，共 ${stats.fileCount} 个文件，请人工检查）`
+        : stats.fileCount > 0
+          ? `无视频内容（共 ${stats.fileCount} 个非视频文件）`
+          : '无视频内容（仅含空子目录）'
+
+      const junkItem: JunkFileItem = {
+        fid: node.cid,
+        cid: node.parentCid,
+        name: node.name,
+        size: stats.totalSize,
+        mtime: node.mtime,
+        suffix: '',
+        category: 'junkFolder',
+        reason,
+        isVideo: false,
+        isFolder: true,
+        fileCount: stats.fileCount,
+        ...(hasArchive ? { hasArchive: true, archiveCount: stats.archiveCount } : {}),
+      }
+      results.push(junkItem)
+      junkBatch.push(junkItem)
+    }
+
+    if (junkBatch.length > 0)
+      options.onBatch?.(junkBatch)
+
+    options.onProgress?.({
+      scannedFolders: visited.size,
+      found: results.length,
+    })
+  }
+
   return results
+}
+
+/**
+ * 广度优先扫描指定根目录下的空文件夹（自动跳过根目录与系统保护目录，不可读目录视作非空）
+ */
+export async function scanDriveEmptyFolders(options: {
+  rootCids?: string[]
+  signal?: AbortSignal
+  pageDelayMs?: number
+  maxFolders?: number
+  onBatch?: (added: JunkFileItem[]) => void
+  onProgress?: (p: { scannedFolders: number, found: number }) => void
+  driveApi?: JunkScannerDriveApi
+}): Promise<JunkFileItem[]> {
+  return scanDriveFolders({
+    ...options,
+    includeEmptyFolders: true,
+    includeJunkFolders: false,
+  })
 }
 
 /**
@@ -350,6 +597,7 @@ export async function scanDriveJunkFiles(options: {
   includeMagnetSearch?: boolean
   includeAdImages?: boolean
   includeEmptyFolders?: boolean
+  includeJunkFolders?: boolean
   emptyFolderRootCids?: string[]
   excludedFids?: ReadonlySet<string>
   excludedCids?: ReadonlySet<string>
@@ -372,11 +620,12 @@ export async function scanDriveJunkFiles(options: {
       .map(s => s.trim().replace(/^\./, '').toLowerCase())
       .filter(Boolean),
   ))
+  const shouldScanFolders = Boolean(options.includeEmptyFolders || options.includeJunkFolders)
 
   const totalSuffixes = suffixes.length
     + (options.includeMagnetSearch ? 1 : 0)
     + (options.includeAdImages ? AD_IMAGE_SEARCH_KEYWORDS.length : 0)
-    + (options.includeEmptyFolders ? 1 : 0)
+    + (shouldScanFolders ? 1 : 0)
   const byFid = new Map<string, JunkFileItem>()
   let scannedSuffixes = 0
   let succeededTasks = 0
@@ -658,15 +907,23 @@ export async function scanDriveJunkFiles(options: {
     }
   }
 
-  if (options.includeEmptyFolders) {
+  if (shouldScanFolders) {
     throwIfAborted(options.signal)
-    let emptySucceeded = false
+    let folderSucceeded = false
+    const scanLabel = options.includeEmptyFolders && options.includeJunkFolders
+      ? '空文件夹 / 垃圾文件夹'
+      : options.includeJunkFolders
+        ? '垃圾文件夹'
+        : '空文件夹'
     try {
       const folderRoots = options.emptyFolderRootCids?.length
         ? options.emptyFolderRootCids
         : [rootCid]
-      await scanDriveEmptyFolders({
+      await scanDriveFolders({
         rootCids: folderRoots,
+        includeEmptyFolders: Boolean(options.includeEmptyFolders),
+        includeJunkFolders: Boolean(options.includeJunkFolders),
+        excludedCids: options.excludedCids,
         signal: options.signal,
         pageDelayMs: Math.min(pageDelayMs, 120),
         driveApi: api,
@@ -685,12 +942,12 @@ export async function scanDriveJunkFiles(options: {
           options.onProgress?.({
             scannedSuffixes,
             totalSuffixes,
-            currentLabel: `空文件夹（已查 ${p.scannedFolders} 个目录）`,
+            currentLabel: `${scanLabel}（已查 ${p.scannedFolders} 个目录）`,
             found: byFid.size,
           })
         },
       })
-      emptySucceeded = true
+      folderSucceeded = true
     }
     catch (error) {
       if (isAbortLikeError(error, options.signal))
@@ -699,14 +956,14 @@ export async function scanDriveJunkFiles(options: {
         firstError = error
     }
 
-    if (emptySucceeded)
+    if (folderSucceeded)
       succeededTasks += 1
 
     scannedSuffixes += 1
     options.onProgress?.({
       scannedSuffixes,
       totalSuffixes,
-      currentLabel: '空文件夹',
+      currentLabel: scanLabel,
       found: byFid.size,
     })
   }
