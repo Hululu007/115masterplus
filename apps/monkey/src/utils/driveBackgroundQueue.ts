@@ -1,4 +1,5 @@
 import { reactive, readonly } from 'vue'
+import { notifyGlobalToast } from '@/components/Toast/useToast'
 import { appLogger } from '@/utils/logger'
 
 const logger = appLogger.sub('DriveBackgroundQueue')
@@ -29,6 +30,9 @@ function pumpQueue(maxConcurrency = DEFAULT_MAX_CONCURRENCY) {
     void item.task()
       .catch((error) => {
         logger.warn('后台网盘任务执行异常', item.label, error)
+        /** 兜底：任务内部未处理的异常也要告知用户，即使已切换到其它页面 */
+        const reason = error instanceof Error && error.message ? `：${error.message}` : ''
+        notifyGlobalToast('error', `后台任务「${item.label}」执行失败${reason}`)
       })
       .finally(() => {
         state.runningCount = Math.max(0, state.runningCount - 1)

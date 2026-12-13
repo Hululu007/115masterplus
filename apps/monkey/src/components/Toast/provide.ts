@@ -14,3 +14,8 @@ export function useToastContainerProvide(provideValues: ToastContainerContext) {
 export function useToastContainer(): ToastContainerContext | undefined {
   return inject<ToastContainerContext | null>(TOAST_CONTAINER_KEY, null) ?? globalContainer
 }
+
+/** 非 setup 环境（如后台任务队列）读取全局 ToastContainer，未挂载时返回 undefined */
+export function getGlobalToastContainer(): ToastContainerContext | undefined {
+  return globalContainer
+}

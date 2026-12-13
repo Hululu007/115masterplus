@@ -243,6 +243,27 @@
           </div>
         </div>
 
+        <!-- 常合作演员：点击即按「本人 × 对方」做合作搜索 -->
+        <div
+          v-if="coStars.length > 0"
+          class="bg-base-100/40 border-base-content/6 flex flex-col gap-1.5 rounded-2xl border px-3 py-2"
+        >
+          <span class="text-base-content/55 text-[11px] font-medium">常合作演员</span>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="item in coStars"
+              :key="item.name"
+              type="button"
+              class="bg-base-content/8 hover:bg-primary/15 hover:text-primary rounded-full px-2 py-0.5 text-[11px] transition-colors"
+              :title="`查看「${displayName}」与「${item.name}」的 ${item.count} 部合作作品`"
+              @click="searchTogether([displayName, item.name])"
+            >
+              {{ item.name }}
+              <span class="text-base-content/45 tabular-nums">{{ item.count }}</span>
+            </button>
+          </div>
+        </div>
+
         <!-- 全库作品反查状态栏 -->
         <div
           v-if="worksLoading || worksEntry || worksError"
@@ -414,6 +435,7 @@ import { computed, onUnmounted, shallowRef, watch } from 'vue'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
 import { I, Icon } from '@/icons'
+import { useCoStarSearch } from '@/pages/library/useCoStarSearch'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
@@ -431,6 +453,7 @@ const props = defineProps<{
 const { LabelColor } = Api.TagApi.Req
 
 const store = useMediaLibraryStore()
+const { searchTogether } = useCoStarSearch()
 const tagStore = useTagStore()
 const dialog = useAppDialog()
 const toast = useToast()
@@ -522,6 +545,28 @@ const actorEntries = computed(() => {
   return Array.from(keys)
     .map(key => store.libraryIndex.entryMap.get(key))
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
+})
+
+/** 同本人合作次数最多的其他演员（本库内统计，前 8 位） */
+const coStars = computed(() => {
+  const selfKey = actorKey.value
+  const counts = new Map<string, { name: string, count: number }>()
+  for (const entry of actorEntries.value) {
+    for (const actor of entry.meta?.actors ?? []) {
+      const key = normalizeActressName(actor.name) || actor.name.trim().toLowerCase()
+      if (!key || key === selfKey || store.isActorHidden(key))
+        continue
+      const hit = counts.get(key)
+      if (hit)
+        hit.count += 1
+      else
+        counts.set(key, { name: actor.name, count: 1 })
+    }
+  }
+  return Array.from(counts.values())
+    .filter(item => item.count >= 2)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
+    .slice(0, 8)
 })
 
 const unscrapedCount = computed(() =>

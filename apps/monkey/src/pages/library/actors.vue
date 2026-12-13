@@ -77,6 +77,17 @@
           </span>
           <span class="text-[#71717A]">·</span>
           <span>点击演员查看名下作品</span>
+          <template v-if="collabTokenCount >= 2">
+            <span class="text-[#71717A]">·</span>
+            <button
+              type="button"
+              class="rounded-full bg-[#B6F508]/15 px-2 py-0.5 text-[#B6F508] transition-colors hover:bg-[#B6F508]/25"
+              title="在作品墙查看这些演员的合作作品"
+              @click="router.push({ name: 'library' })"
+            >
+              合作作品 {{ store.filteredEntries.length }} 部 · 查看
+            </button>
+          </template>
         </div>
       </div>
 
@@ -419,6 +430,7 @@ import { syncReactiveSet, useDragMultiSelect } from '@/hooks/useDragMultiSelect'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
+import { splitKeywordTokens } from '@/utils/actorCollab'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import ActorMergeDialog from './components/ActorMergeDialog.vue'
 import {
@@ -696,6 +708,14 @@ const totalActors = computed(() => {
   return femaleCount.value
 })
 const hasKeyword = computed(() => Boolean(store.filter.keyword.trim()))
+/** 多个空格分隔的词：演员墙按「任一词命中」并集展示，并提示合作作品数量 */
+const keywordTokenMatchers = computed(() =>
+  splitKeywordTokens(store.filter.keyword).map(token => ({
+    lower: token.toLowerCase(),
+    normalized: normalizeActressName(token),
+  })),
+)
+const collabTokenCount = computed(() => keywordTokenMatchers.value.length)
 
 function matchesActorSearch(actor: ActorFacetStat, rawKeyword: string, normalizedKeyword: string): boolean {
   const note = store.getActorNote(actor.key)
@@ -709,9 +729,15 @@ function matchesActorSearch(actor: ActorFacetStat, rawKeyword: string, normalize
   })
 }
 
+function matchesActorSearchTokens(actor: ActorFacetStat): boolean {
+  const tokens = keywordTokenMatchers.value
+  if (tokens.length === 0)
+    return true
+  return tokens.some(token => matchesActorSearch(actor, token.lower, token.normalized))
+}
+
 const sortedActors = computed(() => {
   const keyword = store.filter.keyword.trim().toLowerCase()
-  const normalizedKeyword = normalizeActressName(store.filter.keyword)
   const list = store.libraryIndex.actorStats.filter((actor) => {
     if (activeTab.value === 'favorite') {
       if (!store.isActorFavorite(actor.key))
@@ -730,7 +756,7 @@ const sortedActors = computed(() => {
       if (activeTab.value === 'female' && male)
         return false
     }
-    if (keyword && !matchesActorSearch(actor, keyword, normalizedKeyword))
+    if (keyword && !matchesActorSearchTokens(actor))
       return false
     return true
   })

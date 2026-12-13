@@ -52,6 +52,25 @@ export function isExplicitAdDuplicateGroup(
 
 const BYTES_PER_GB = 1024 * 1024 * 1024
 
+/** 智能保留的理想体积区间：1GB ≤ size ≤ 8GB 优先保留，过小或过大优先删除 */
+export const KEEP_SIZE_MIN_BYTES = 1 * BYTES_PER_GB
+export const KEEP_SIZE_MAX_BYTES = 8 * BYTES_PER_GB
+
+/** 体积偏离理想区间的程度：区间内为 0，区间外按对数距离递增（越小越接近区间） */
+export function sizeBandDistance(size: number): number {
+  const safe = Math.max(size, 1)
+  if (safe < KEEP_SIZE_MIN_BYTES)
+    return Math.log(KEEP_SIZE_MIN_BYTES / safe)
+  if (safe > KEEP_SIZE_MAX_BYTES)
+    return Math.log(safe / KEEP_SIZE_MAX_BYTES)
+  return 0
+}
+
+/** 体积区间比较器：区间内优先，区间外越接近区间越靠前 */
+function compareSizeBand(a: { size: number }, b: { size: number }): number {
+  return sizeBandDistance(a.size) - sizeBandDistance(b.size)
+}
+
 const BD_EDITION_PREFIX_MAP: Record<string, string> = {
   LAFBD: 'LAF',
   CWPBD: 'CWP',
@@ -265,10 +284,9 @@ export function scoreFileForKeep(
     reasons.push('1080P 分辨率标记')
   }
 
-  if (file.size > 0) {
-    parts.push(Math.round(Math.min(file.size / BYTES_PER_GB, 20) * 30))
-    if (file.size >= BYTES_PER_GB)
-      reasons.push('文件体积较大')
+  if (file.size >= KEEP_SIZE_MIN_BYTES && file.size <= KEEP_SIZE_MAX_BYTES) {
+    parts.push(400)
+    reasons.push('体积适中（1–8GB）')
   }
 
   if (file.duration > 0)
@@ -299,7 +317,7 @@ export function resolveFallbackMediaKey(video: IndexedVideo): string {
 }
 
 export interface DedupeKeepOptions {
-  /** 优先保留最新入库版本（优先级高于 LTX / 清晰度 / 体积，仅次于星标与打点） */
+  /** 优先保留最新入库版本（优先级高于 LTX / 清晰度，仅次于星标、打点与 1–8GB 体积区间） */
   preferNewest?: boolean
   /** 手动标记为非垃圾的视频 fid 白名单 */
   excludedFids?: ReadonlySet<string>
@@ -310,6 +328,7 @@ export interface DedupeKeepOptions {
 export function compareCandidates(a: DuplicateFileCandidate, b: DuplicateFileCandidate): number {
   return (
     b.keepScore - a.keepScore
+    || compareSizeBand(a, b)
     || b.size - a.size
     || b.mtime - a.mtime
     || a.fid.localeCompare(b.fid)
@@ -326,6 +345,7 @@ function compareCandidatesWithOptions(
   return (
     Number(Boolean(b.starred)) - Number(Boolean(a.starred))
     || Number(b.markerCount > 0) - Number(a.markerCount > 0)
+    || compareSizeBand(a, b)
     || b.mtime - a.mtime
     || b.keepScore - a.keepScore
     || b.size - a.size
@@ -407,6 +427,7 @@ export function scoreEntryFilesForDedupe(
         return (
           Number(Boolean(b.file.starred)) - Number(Boolean(a.file.starred))
           || Number(b.markerCount > 0) - Number(a.markerCount > 0)
+          || compareSizeBand(a.file, b.file)
           || b.file.mtime - a.file.mtime
           || b.keepScore - a.keepScore
           || b.file.size - a.file.size
@@ -415,6 +436,7 @@ export function scoreEntryFilesForDedupe(
       }
       return (
         b.keepScore - a.keepScore
+        || compareSizeBand(a.file, b.file)
         || b.file.size - a.file.size
         || b.file.mtime - a.file.mtime
         || a.file.fid.localeCompare(b.file.fid)

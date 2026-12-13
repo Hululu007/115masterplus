@@ -56,15 +56,18 @@
       <!-- 库内即时搜索 -->
       <label
         v-if="!isCleanup"
-        class="flex h-9 w-40 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B]/90 px-3 backdrop-blur-md transition-colors focus-within:border-[#B6F508]/50 sm:w-56"
+        class="relative flex h-9 w-40 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B]/90 px-3 backdrop-blur-md transition-colors focus-within:border-[#B6F508]/50 sm:w-56"
       >
         <Icon :name="I.SEARCH" class="shrink-0 text-base text-[#71717A]" />
         <input
           v-model="store.filter.keyword"
           type="text"
           class="min-w-0 grow bg-transparent text-xs text-[#F4F4F5] outline-none placeholder:text-[#71717A]"
-          :placeholder="isActors ? '搜索演员...' : '搜番号、片名、演员...'"
+          :placeholder="isActors ? '搜索演员...' : '搜番号、片名、演员；空格分隔多演员=合作...'"
           @input="handleKeywordInput"
+          @focus="searchFocused = true"
+          @blur="searchFocused = false"
+          @keydown.tab="handleSearchTab"
         >
         <button
           v-if="store.filter.keyword"
@@ -75,6 +78,58 @@
         >
           <Icon :name="I.CLOSE" class="text-sm" />
         </button>
+        <!-- 多演员合作搜索：条件标签 + 演员联想 -->
+        <div
+          v-if="searchFocused && !isCleanup && (actorSuggestions.length > 0 || keywordChips.length >= 2)"
+          class="absolute top-full left-0 z-30 mt-1.5 flex w-72 flex-col gap-2 rounded-xl border border-white/[0.08] bg-[#18181B]/95 p-2.5 shadow-xl backdrop-blur-md"
+          @mousedown.prevent
+        >
+          <div v-if="actorSuggestions.length > 0" class="flex flex-col gap-1">
+            <span class="text-[10px] text-[#71717A]">演员联想（Tab 补全第一项）</span>
+            <button
+              v-for="item in actorSuggestions"
+              :key="item.key"
+              type="button"
+              class="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs text-[#E4E4E7] transition-colors hover:bg-white/[0.08]"
+              @click="applyActorSuggestion(item.name)"
+            >
+              <span class="truncate">{{ item.name }}</span>
+              <span class="shrink-0 text-[10px] text-[#71717A] tabular-nums">{{ item.count }} 部</span>
+            </button>
+          </div>
+          <div v-if="keywordChips.length >= 2" class="flex flex-col gap-1.5">
+            <span class="text-[10px] text-[#71717A]">
+              搜索条件（演员 = 绿色{{ collabActorNames.length >= 2 ? `，合作 ${store.filteredEntries.length} 部` : '' }}）
+            </span>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-for="chip in keywordChips"
+                :key="`${chip.index}-${chip.token}`"
+                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
+                :class="chip.actorName ? 'bg-[#B6F508]/15 text-[#B6F508]' : 'bg-white/[0.08] text-[#D4D4D8]'"
+                :title="chip.actorName ? `演员「${chip.actorName}」` : '关键词'"
+              >
+                {{ chip.actorName || chip.token }}
+                <button
+                  type="button"
+                  class="text-current opacity-60 hover:opacity-100"
+                  :aria-label="`移除条件 ${chip.token}`"
+                  @click="removeKeywordToken(chip.index)"
+                >
+                  <Icon :name="I.CLOSE" class="text-[10px]" />
+                </button>
+              </span>
+            </div>
+            <button
+              v-if="collabActorNames.length >= 2 && store.filteredEntries.length > 0"
+              type="button"
+              class="self-start rounded-lg bg-[#B6F508]/15 px-2 py-1 text-[11px] text-[#B6F508] transition-colors hover:bg-[#B6F508]/25"
+              @click="saveCollabPlaylist"
+            >
+              存为合作片单
+            </button>
+          </div>
+        </div>
       </label>
 
       <!-- 超级搜索 -->
@@ -291,7 +346,7 @@
 <script setup lang="ts">
 import type { LibraryBreadcrumbItem } from './breadcrumb'
 import { Button, Header, HeaderEnd, HeaderStart, Tooltip } from '@115master/ui'
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
@@ -300,7 +355,9 @@ import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
+import { formatKeywordToken, joinKeywordTokens, splitKeywordTokens } from '@/utils/actorCollab'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
+import { matchesActorText } from '@/utils/mediaIndex/libraryEntrySorting'
 import { getIndexFoldersByCategory } from '@/utils/userSettings'
 import { buildLibraryBreadcrumbs, resolveDetailBreadcrumbLabel } from './breadcrumb'
 import { resolveDriveLabelName } from './tagRail'
@@ -428,6 +485,82 @@ function clearAllFilters() {
   showWallFromFilter()
 }
 
+const searchFocused = shallowRef(false)
+
+/** 当前关键词的词元，及其命中的演员（取库内作品最多者），用于条件标签与合作统计 */
+const keywordChips = computed(() => {
+  const visibleActors = store.libraryIndex.actorStats.filter(actor => !store.isActorHidden(actor.key))
+  return splitKeywordTokens(store.filter.keyword).map((token, index) => {
+    const lower = token.toLowerCase()
+    const normalized = normalizeActressName(token)
+    const hit = visibleActors
+      .filter(actor => [actor.name, ...actor.aliases].some(name => matchesActorText(name, lower, normalized)))
+      .sort((a, b) => b.count - a.count)[0]
+    return { token, index, actorName: hit?.name }
+  })
+})
+
+const collabActorNames = computed(() => {
+  const names = new Set<string>()
+  keywordChips.value.forEach(chip => chip.actorName && names.add(chip.actorName))
+  return Array.from(names)
+})
+
+/** 正在输入的最后一个词（关键词以空格结尾时视为已完成，不联想） */
+const actorSuggestions = computed(() => {
+  const raw = store.filter.keyword
+  if (!raw.trim() || /\s$/.test(raw) || isActors.value)
+    return []
+  const tokens = splitKeywordTokens(raw)
+  const last = tokens[tokens.length - 1]
+  if (!last)
+    return []
+  const lower = last.toLowerCase()
+  const normalized = normalizeActressName(last)
+  const used = new Set(tokens.slice(0, -1).map(token => token.toLowerCase()))
+  return store.libraryIndex.actorStats
+    .filter(actor =>
+      !store.isActorHidden(actor.key)
+      && actor.name.toLowerCase() !== lower
+      && !used.has(actor.name.toLowerCase())
+      && [actor.name, ...actor.aliases].some(name => matchesActorText(name, lower, normalized)),
+    )
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
+    .slice(0, 6)
+})
+
+function applyActorSuggestion(name: string) {
+  const tokens = splitKeywordTokens(store.filter.keyword)
+  tokens.pop()
+  store.filter.keyword = `${[...tokens.map(formatKeywordToken), formatKeywordToken(name)].join(' ')} `
+}
+
+function handleSearchTab(event: KeyboardEvent) {
+  const first = actorSuggestions.value[0]
+  if (!first)
+    return
+  event.preventDefault()
+  applyActorSuggestion(first.name)
+}
+
+function removeKeywordToken(index: number) {
+  const tokens = splitKeywordTokens(store.filter.keyword)
+  tokens.splice(index, 1)
+  store.filter.keyword = joinKeywordTokens(tokens)
+}
+
+function saveCollabPlaylist() {
+  const names = collabActorNames.value
+  if (names.length < 2)
+    return
+  store.openCreatePlaylistDialog({
+    initialName: `${names.join(' × ')} 合作`,
+    initialDescription: `搜索「${store.filter.keyword.trim()}」得到的合作作品`,
+    initialEntries: store.filteredEntries,
+  })
+  searchFocused.value = false
+}
+
 function handleKeywordInput() {
   if (isDetail.value && store.filter.keyword.trim()) {
     store.scrollTop = 0
@@ -446,13 +579,14 @@ const headerCount = computed(() => {
   if (!keyword)
     return visibleActors.length
 
-  const normalizedKeyword = normalizeActressName(store.filter.keyword)
+  const keywordTokens = splitKeywordTokens(store.filter.keyword).map(token => ({
+    lower: token.toLowerCase(),
+    normalized: normalizeActressName(token),
+  }))
   return visibleActors.filter(actor =>
-    [actor.name, ...actor.aliases].some((name) => {
-      if (name.toLowerCase().includes(keyword))
-        return true
-      return Boolean(normalizedKeyword) && normalizeActressName(name).includes(normalizedKeyword)
-    }),
+    [actor.name, ...actor.aliases].some(name =>
+      keywordTokens.some(token => matchesActorText(name, token.lower, token.normalized)),
+    ),
   ).length
 })
 

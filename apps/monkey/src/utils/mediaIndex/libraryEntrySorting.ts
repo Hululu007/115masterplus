@@ -1,5 +1,6 @@
 import type { AdVideoDetectOptions } from './junkScanner'
 import type { LibraryEntry, LibraryFilterState, UncensoredKind } from './types'
+import { canAssignDistinctActors, splitKeywordTokens } from '@/utils/actorCollab'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 
 export interface LibraryQueryOptions {
@@ -30,11 +31,9 @@ export function matchesActorText(rawName: string, keyword: string, normalizedKey
   return Boolean(normalizedKeyword) && normalizeActressName(rawName).includes(normalizedKeyword)
 }
 
-export function matchesKeyword(
+export function matchesKeywordExceptActors(
   entry: LibraryEntry,
   keyword: string,
-  normalizedKeyword: string,
-  extraActorNames?: Set<string>,
   options?: LibraryQueryOptions,
   fallbackTitle?: string,
 ): boolean {
@@ -47,16 +46,6 @@ export function matchesKeyword(
   if (options?.mediaNotes?.[entry.mediaKey]?.toLowerCase().includes(keyword))
     return true
   if (entry.files.some(file => file.name.toLowerCase().includes(keyword)))
-    return true
-  if (entry.meta?.actors.some((actor) => {
-    if (matchesActorText(actor.name, keyword, normalizedKeyword))
-      return true
-    const actorKey = normalizeActressName(actor.name)
-    return Boolean(actorKey && options?.actorNotes?.[actorKey]?.toLowerCase().includes(keyword))
-  })) {
-    return true
-  }
-  if (extraActorNames && Array.from(extraActorNames).some(name => matchesActorText(name, keyword, normalizedKeyword)))
     return true
   if (entry.meta?.genres.some(genre => genre.toLowerCase().includes(keyword)))
     return true
@@ -71,6 +60,93 @@ export function matchesKeyword(
   if (entry.uncensoredKind && getUncensoredSearchTerms(entry.uncensoredKind).some(term => term.includes(keyword)))
     return true
   return false
+}
+
+function collectEntryActorNames(entry: LibraryEntry, extraActorNames?: Set<string>): string[] {
+  const names = new Set<string>()
+  entry.meta?.actors.forEach(actor => names.add(actor.name))
+  extraActorNames?.forEach(name => names.add(name))
+  return Array.from(names)
+}
+
+export function matchesKeyword(
+  entry: LibraryEntry,
+  keyword: string,
+  normalizedKeyword: string,
+  extraActorNames?: Set<string>,
+  options?: LibraryQueryOptions,
+  fallbackTitle?: string,
+): boolean {
+  if (matchesKeywordExceptActors(entry, keyword, options, fallbackTitle))
+    return true
+  return matchesActorsOnly(entry, keyword, normalizedKeyword, extraActorNames, options)
+}
+
+function matchesActorsOnly(
+  entry: LibraryEntry,
+  keyword: string,
+  normalizedKeyword: string,
+  extraActorNames?: Set<string>,
+  options?: LibraryQueryOptions,
+): boolean {
+  if (entry.meta?.actors.some((actor) => {
+    if (matchesActorText(actor.name, keyword, normalizedKeyword))
+      return true
+    const actorKey = normalizeActressName(actor.name)
+    return Boolean(actorKey && options?.actorNotes?.[actorKey]?.toLowerCase().includes(keyword))
+  })) {
+    return true
+  }
+  if (extraActorNames && Array.from(extraActorNames).some(name => matchesActorText(name, keyword, normalizedKeyword)))
+    return true
+  if (extraActorNames && Array.from(extraActorNames).some(name => matchesActorText(name, keyword, normalizedKeyword)))
+    return true
+  return false
+}
+
+/**
+ * 构造关键词匹配器。
+ * - 单个词：与原有行为一致。
+ * - 多个以空格分隔的词：整串短语命中即通过；否则每个词都必须命中（AND），
+ *   且仅能通过「演员」命中的词必须对应互不相同的演员（用于多演员合作筛选，演员名支持模糊匹配）。
+ */
+export function createKeywordMatcher(
+  rawKeyword: string,
+): (
+  entry: LibraryEntry,
+  extraActorNames?: Set<string>,
+  options?: LibraryQueryOptions,
+  fallbackTitle?: string,
+) => boolean {
+  const keyword = rawKeyword.trim().toLowerCase()
+  const normalizedKeyword = normalizeActressName(rawKeyword)
+  const tokens = Array.from(new Set(splitKeywordTokens(keyword)))
+    .map(token => ({ token, normalized: normalizeActressName(token) }))
+
+  return (entry, extraActorNames, options, fallbackTitle) => {
+    if (!keyword)
+      return true
+    if (matchesKeyword(entry, keyword, normalizedKeyword, extraActorNames, options, fallbackTitle))
+      return true
+    if (tokens.length < 2)
+      return false
+
+    const actorNames = collectEntryActorNames(entry, extraActorNames)
+    const actorOnlyCandidates: number[][] = []
+    for (const { token, normalized } of tokens) {
+      const actorHits: number[] = []
+      actorNames.forEach((name, idx) => {
+        if (matchesActorText(name, token, normalized))
+          actorHits.push(idx)
+      })
+      const otherHit = matchesKeywordExceptActors(entry, token, options, fallbackTitle)
+      if (actorHits.length === 0 && !otherHit && !matchesActorsOnly(entry, token, normalized, extraActorNames, options))
+        return false
+      if (!otherHit && actorHits.length > 0)
+        actorOnlyCandidates.push(actorHits)
+    }
+    return canAssignDistinctActors(actorOnlyCandidates)
+  }
 }
 
 export function getEntryDurationSeconds(entry: LibraryEntry): number {

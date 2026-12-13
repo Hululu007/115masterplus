@@ -1,5 +1,5 @@
 import type { ToastContainerContext, ToastProps, UseToastHookReturn, UseToastInstance, UseToastOptions } from './types'
-import { useToastContainer } from './provide'
+import { getGlobalToastContainer, useToastContainer } from './provide'
 
 /** 全局状态 */
 let toastId = 0
@@ -130,3 +130,11 @@ export function useToast(): UseToastHookReturn {
 }
 
 export default useToast
+
+/** 在 setup 之外（如后台任务队列）弹出全局 Toast；容器未挂载时静默忽略 */
+export function notifyGlobalToast(type: 'success' | 'error' | 'warning' | 'info', content: string): void {
+  const container = getGlobalToastContainer()
+  if (!container)
+    return
+  showToast(container, normalizeMessage(content, { type }))
+}

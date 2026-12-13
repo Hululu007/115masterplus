@@ -540,7 +540,7 @@
           :actors="entry.meta.actors"
           :media-key="entry.mediaKey"
           :is-cinema="isCinemaCover"
-          @open-actor="openActorInLibrary"
+          @open-actor="(name: string, event?: MouseEvent) => openActorInLibrary(name, event)"
         />
 
         <!-- 版本与网盘文件列表 -->
@@ -586,6 +586,7 @@ import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
 import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
+import { useCoStarSearch } from '@/pages/library/useCoStarSearch'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
@@ -609,6 +610,7 @@ import MediaCommentsSection from './components/MediaCommentsSection.vue'
 const route = useRoute('library-detail')
 const router = useRouter()
 const store = useMediaLibraryStore()
+const { appendActorToKeyword } = useCoStarSearch()
 const dialog = useAppDialog()
 const toast = useToast()
 const fileActions = useLibraryFileActions()
@@ -1280,7 +1282,11 @@ function goBackToLibrary() {
   void router.push({ name: 'library' })
 }
 
-function openActorInLibrary(name: string) {
+function openActorInLibrary(name: string, event?: MouseEvent) {
+  if (event && (event.ctrlKey || event.metaKey)) {
+    appendActorToKeyword(name)
+    return
+  }
   if (isCinemaCover.value) {
     store.setView('cinema')
     store.filter.actor = name

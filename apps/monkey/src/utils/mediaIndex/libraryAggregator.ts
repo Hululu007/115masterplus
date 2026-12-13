@@ -16,7 +16,7 @@ import { cleanActorName, extractActorNameVariants, normalizeActressName } from '
 import { normalizeAvNumber } from '@/utils/jav/avNumber'
 import { isAdLibraryEntry } from './adVideoDetect'
 import { AUTO_TAG_DEFINITIONS, detectEntryAutoTags } from './autoTags'
-import { compareEntries, matchesKeyword, pickActorDisplayName } from './libraryEntrySorting'
+import { compareEntries, createKeywordMatcher, pickActorDisplayName } from './libraryEntrySorting'
 
 export { aggregateLibraryEntries } from './entryAggregator'
 export type { AggregateLibraryOptions } from './entryAggregator'
@@ -583,7 +583,7 @@ export function buildLibraryIndex(
       : entries
 
     const keyword = filter.keyword.trim().toLowerCase()
-    const normalizedKeyword = normalizeActressName(filter.keyword)
+    const keywordMatcher = createKeywordMatcher(filter.keyword)
     const recentCutoffSec = filter.recentDays
       ? Math.floor(Date.now() / 1000) - filter.recentDays * 86400
       : 0
@@ -626,7 +626,7 @@ export function buildLibraryIndex(
         if (mtimeSec < recentCutoffSec)
           return false
       }
-      if (keyword && !matchesKeyword(entry, keyword, normalizedKeyword, getMediaActorSearchNames(entry.mediaKey), options, workTitleByMediaKey.get(entry.mediaKey)))
+      if (keyword && !keywordMatcher(entry, getMediaActorSearchNames(entry.mediaKey), options, workTitleByMediaKey.get(entry.mediaKey)))
         return false
       return true
     })

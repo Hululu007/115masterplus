@@ -17,7 +17,7 @@
         <button
           type="button"
           class="flex items-center gap-2.5 text-left"
-          @click="emit('openActor', actor.name)"
+          @click="emit('openActor', actor.name, $event)"
         >
           <img
             v-if="getActorAvatar(actor)"
@@ -94,7 +94,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  openActor: [name: string]
+  openActor: [name: string, event?: MouseEvent]
 }>()
 
 const store = useMediaLibraryStore()

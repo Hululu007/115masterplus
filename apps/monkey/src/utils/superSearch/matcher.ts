@@ -3,6 +3,7 @@ import type { FolderPathInfo } from '@/utils/driveFolderPath'
 import type { JavInfo } from '@/utils/jav/jav'
 import type { MediaIdentity, MediaPlatform } from '@/utils/mediaIdentity'
 import type { UnifiedMediaMeta } from '@/utils/mediaIndex/types'
+import { canAssignDistinctActors, splitKeywordTokens } from '@/utils/actorCollab'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { getAvNumber } from '@/utils/getNumber'
 import { isFd2PpvAvNumber } from '@/utils/jav/fd2Ppv'
@@ -374,6 +375,9 @@ export function searchIndexedVideos(
       .filter(Boolean),
   )
   const tokens = query ? query.split(/\s+/).filter(Boolean) : []
+  const collabTokens = tokens.length >= 2 && !parsed.handleQuery
+    ? splitKeywordTokens(query).map(raw => ({ raw, lower: raw.toLowerCase(), normalized: normalizeActressName(raw) })).filter(token => token.normalized)
+    : []
   const extractedAv = query && !parsed.handleQuery && !parsed.dirOnly ? getAvNumber(query) : null
   const normalizedQueryAv = query ? normalizeAvNumber(extractedAv ?? query) : ''
 
@@ -495,6 +499,20 @@ export function searchIndexedVideos(
       if (entry.javYear && /^\d{4}$/.test(query) && entry.javYear === query) {
         score += 50
         reasons.push({ kind: 'year', label: `年份 · ${entry.javYear}` })
+      }
+    }
+
+    /** 通道 2c：多演员合作（空格分隔的多个词各自命中互不相同的演员） */
+    if (!parsed.dirOnly && collabTokens.length >= 2) {
+      const actorPool = [...entry.javActors, ...entry.cinemaActors]
+      if (actorPool.length >= collabTokens.length) {
+        const candidates = collabTokens.map(token =>
+          actorPool.flatMap((actor, idx) => (actor.normalized.includes(token.normalized) || actor.name.toLowerCase().includes(token.lower) ? [idx] : [])),
+        )
+        if (candidates.every(list => list.length > 0) && canAssignDistinctActors(candidates)) {
+          score += 130
+          reasons.push({ kind: 'actor', label: `合作演员 · ${collabTokens.map(token => token.raw).join(' × ')}` })
+        }
       }
     }
 

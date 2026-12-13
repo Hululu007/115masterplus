@@ -198,8 +198,8 @@
               type="button"
               class="truncate transition-colors hover:text-[#F4F4F5]"
               :class="store.filter.actor === actor.name ? 'font-medium text-[#B6F508]' : ''"
-              :title="`按演员「${actor.name}」筛选`"
-              @click.stop="handleActorClick(actor.name)"
+              :title="`按演员「${actor.name}」筛选（Ctrl/⌘+点击：加入合作搜索）`"
+              @click.stop="handleActorClick(actor.name, $event)"
             >
               {{ actor.name }}
             </button>
@@ -265,6 +265,7 @@ import { computed, onActivated, onDeactivated, onUnmounted, ref, shallowRef, wat
 import { useRouter } from 'vue-router'
 import { formatTime } from '@/components/XPlayer/utils/time'
 import { I, Icon } from '@/icons'
+import { useCoStarSearch } from '@/pages/library/useCoStarSearch'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { dedupeMediaActorsCached } from '@/utils/actressNameMatcher'
 import { dedupeEntryDisplayTags, formatRelativeWatchTime, getCoverCandidates, getUncensoredBadgeMeta, isSameFolderEpisodeGroup, loadCachedPosterThumbUrl, shouldCropRightHalfForPortrait } from '@/utils/mediaIndex'
@@ -284,6 +285,7 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const store = useMediaLibraryStore()
+const { appendActorToKeyword } = useCoStarSearch()
 
 const cardRef = ref<HTMLElement>()
 const imgRef = ref<HTMLImageElement>()
@@ -311,7 +313,11 @@ function handleContextMenu(event: MouseEvent) {
   emit('openContextMenu', event, props.entry)
 }
 
-function handleActorClick(name: string) {
+function handleActorClick(name: string, event?: MouseEvent) {
+  if (event && (event.ctrlKey || event.metaKey)) {
+    appendActorToKeyword(name)
+    return
+  }
   if (props.entry.kind === 'movie' || props.entry.kind === 'tv') {
     if (store.filter.view !== 'cinema' && !store.filter.view.startsWith('playlist:')) {
       store.setView('cinema')
