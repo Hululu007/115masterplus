@@ -10,6 +10,7 @@ import { dedupeMediaActors } from '@/utils/actressNameMatcher'
 import { javCache } from '@/utils/cache/javCache'
 import { readAllCacheEntries } from '@/utils/cache/readAllEntries'
 import { createJavInfoSources, isFd2PpvAvNumber } from '@/utils/jav'
+import { canonicalizeAvNumber } from '@/utils/jav/avNumber'
 import { buildAvNumberQueryVariants, Jav, normalizeAvNumber } from '@/utils/jav/jav'
 import { loadJavInfo } from '@/utils/jav/loadInfo'
 import { appLogger } from '@/utils/logger'
@@ -192,9 +193,10 @@ function classifySourceError(error: unknown): 'not_found' | 'rate_limited' | 'ch
 
 /** 联网刮削单个番号元数据并返回结构化结果（用于熔断保护与空结果负缓存） */
 export async function scrapeJavMetaDetailed(
-  avNumber: string,
+  rawAvNumber: string,
   options?: { forceRefresh?: boolean },
 ): Promise<ScrapeResult> {
+  const avNumber = canonicalizeAvNumber(rawAvNumber)
   const sources = createJavInfoSources(avNumber, {
     enableFanza: userSettings.value.enableFanzaSource,
   })

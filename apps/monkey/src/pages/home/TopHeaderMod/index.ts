@@ -21,6 +21,9 @@ export class TopHeaderMod extends BaseMod {
   private readonly logger = appLogger.sub('TopHeaderMod')
   private menuObserver: ResizeObserver | null = null
   private menuFrame: number | null = null
+  private overlapObserver: MutationObserver | null = null
+  private overlapFrame: number | null = null
+  private resizeHandler: (() => void) | null = null
   private cluster: HTMLDivElement | null = null
   private clusterHost: HTMLElement | null = null
   private settingDisposers: Array<() => void> = []
@@ -60,6 +63,14 @@ export class TopHeaderMod extends BaseMod {
     if (this.menuFrame !== null)
       cancelAnimationFrame(this.menuFrame)
     this.menuFrame = null
+    this.overlapObserver?.disconnect()
+    this.overlapObserver = null
+    if (this.overlapFrame !== null)
+      cancelAnimationFrame(this.overlapFrame)
+    this.overlapFrame = null
+    if (this.resizeHandler)
+      window.removeEventListener('resize', this.resizeHandler)
+    this.resizeHandler = null
     this.shortcutDisposer?.()
     this.shortcutDisposer = null
     this.settingDisposers.forEach(dispose => dispose())
@@ -85,6 +96,95 @@ export class TopHeaderMod extends BaseMod {
     this.addMasterTopbarCluster()
     this.shortcutDisposer = registerSuperSearchShortcut()
     this.watchContextMenuPosition()
+    this.watchClusterOverlap()
+  }
+
+  /**
+   * 监听官方选中态工具栏（已选中 N 项 + 下载/复制到/移动…）的出现与变化，
+   * 避免插件按钮组压在其上：检测到重叠时整体后移到官方按钮之后。
+   */
+  private watchClusterOverlap() {
+    const root = this.clusterHost?.parentElement
+    if (!root || !this.cluster)
+      return
+    const cluster = this.cluster
+    this.overlapObserver = new MutationObserver((records) => {
+      if (records.every(r => cluster.contains(r.target)))
+        return
+      this.scheduleClusterOverlapFix()
+    })
+    this.overlapObserver.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'hidden'],
+    })
+    this.resizeHandler = () => this.scheduleClusterOverlapFix()
+    window.addEventListener('resize', this.resizeHandler)
+    this.scheduleClusterOverlapFix()
+  }
+
+  private scheduleClusterOverlapFix() {
+    if (this.overlapFrame !== null)
+      return
+    this.overlapFrame = requestAnimationFrame(() => {
+      this.overlapFrame = null
+      this.resolveClusterOverlap()
+    })
+  }
+
+  /** 若按钮组与官方元素相交，则平移到其右侧；右侧放不下则暂时隐藏 */
+  private resolveClusterOverlap() {
+    const cluster = this.cluster
+    if (!cluster)
+      return
+    cluster.style.transform = ''
+    cluster.style.visibility = ''
+    const rect = cluster.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0)
+      return
+
+    const y = rect.top + rect.height / 2
+    const xs = [rect.left + 4, rect.left + rect.width / 2, rect.right - 4]
+    let branch: HTMLElement | null = null
+    for (const x of xs) {
+      for (const el of document.elementsFromPoint(x, y)) {
+        if (!(el instanceof HTMLElement) || cluster.contains(el) || el.contains(cluster))
+          continue
+        let node: HTMLElement = el
+        while (node.parentElement && !node.parentElement.contains(cluster))
+          node = node.parentElement
+        branch = node
+        break
+      }
+      if (branch)
+        break
+    }
+    if (!branch)
+      return
+
+    let extent = Number.NEGATIVE_INFINITY
+    const candidates = [branch, ...Array.from(branch.querySelectorAll<HTMLElement>('*'))]
+    for (const el of candidates) {
+      if (el.childElementCount > 0 || cluster.contains(el))
+        continue
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0 || r.bottom < rect.top || r.top > rect.bottom)
+        continue
+      extent = Math.max(extent, r.right)
+    }
+    if (!Number.isFinite(extent))
+      return
+
+    const shift = extent + 12 - rect.left
+    if (shift <= 0)
+      return
+    const viewportWidth = document.documentElement.clientWidth
+    if (rect.right + shift > viewportWidth - 8) {
+      cluster.style.visibility = 'hidden'
+      return
+    }
+    cluster.style.transform = `translateX(${Math.ceil(shift)}px)`
   }
 
   /**

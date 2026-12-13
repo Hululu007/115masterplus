@@ -220,5 +220,7 @@ describe('getNumber', () => {
     expect(getAvNumber('heyzo-hd-0908.mp4')).toBe('HEYZO-0908')
     expect(getAvNumber('heyzo_hd_0908_full.wmv')).toBe('HEYZO-0908')
     expect(getAvNumber('heyzo_lt_0908_full.mp4')).toBe('HEYZO-0908')
+    expect(getAvNumber('rh2048.com@heyzo_hd_2556_full.mp4')).toBe('HEYZO-2556')
+    expect(getAvNumber('heyzo-hd-2556')).toBe('HEYZO-2556')
   })
 })
