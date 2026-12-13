@@ -31,7 +31,7 @@ vi.mock('@/utils/cache/javCache', () => ({
 }))
 
 const { JAV_SOURCE } = await import('../jav')
-const { loadJavInfo } = await import('../loadInfo')
+const { loadJavInfo, mergeJavInfo } = await import('../loadInfo')
 
 function info(
   source: JavInfo['source'],
@@ -758,6 +758,113 @@ describe('loadJavInfo', () => {
     expect(cache.set).toHaveBeenCalledWith(
       'Fusion:FORCE-001',
       expect.objectContaining({ title: '最新联网资料' }),
+    )
+  })
+
+  it('mergeJavInfo 保留 AVEntertainments 出场顺序并用 JavBus 补齐头像与链接', () => {
+    const ave = info(JAV_SOURCE.AVENTERTAINMENTS, 'MCBD-16', {
+      actors: [
+        { name: 'みほの' },
+        { name: '波多野結衣' },
+        { name: '篠田あゆみ' },
+      ],
+    })
+    const javbus = info(JAV_SOURCE.JAVBUS, 'MCBD-16', {
+      actors: [
+        { name: '篠田あゆみ', face: 'https://img/shinoda.jpg', url: 'https://javbus/shinoda' },
+        { name: 'みほの', face: 'https://img/mihono.jpg', url: 'https://javbus/mihono' },
+        { name: '波多野結衣', face: 'https://img/hatano.jpg', url: 'https://javbus/hatano' },
+      ],
+    })
+
+    const merged = mergeJavInfo('MCBD-16', [ave, javbus])
+
+    expect(merged?.actors?.map(actor => actor.name)).toEqual([
+      'みほの',
+      '波多野結衣',
+      '篠田あゆみ',
+    ])
+    expect(merged?.actors?.[0]?.face).toBe('https://img/mihono.jpg')
+    expect(merged?.actors?.[1]?.url).toBe('https://javbus/hatano')
+    expect(merged?.actors?.[2]?.face).toBe('https://img/shinoda.jpg')
+  })
+
+  it('mergeJavInfo 人数相同时优先采用 AVEntertainments 出场顺序覆盖 Jav321', () => {
+    const jav321 = info(JAV_SOURCE.JAV321, 'MCBD-16', {
+      actors: [
+        { name: 'みほの' },
+        { name: '前田かおり' },
+        { name: '波多野結衣' },
+      ],
+    })
+    const ave = info(JAV_SOURCE.AVENTERTAINMENTS, 'MCBD-16', {
+      actors: [
+        { name: '波多野結衣' },
+        { name: 'みほの' },
+        { name: '前田かおり' },
+      ],
+    })
+
+    const merged = mergeJavInfo('MCBD-16', [jav321, ave])
+
+    expect(merged?.actors?.map(actor => actor.name)).toEqual([
+      '波多野結衣',
+      'みほの',
+      '前田かおり',
+    ])
+  })
+
+  it('aVEntertainments 首源超时后在后台完成仍会按出场顺序通过 onUpgrade 回写并缓存', async () => {
+    vi.useFakeTimers()
+    const aveDeferred = deferred<JavInfo | undefined>()
+    const sources = [
+      source(JAV_SOURCE.AVENTERTAINMENTS, undefined, aveDeferred.promise),
+      source(
+        JAV_SOURCE.JAVBUS,
+        undefined,
+        info(JAV_SOURCE.JAVBUS, 'MCBD-16', {
+          cover: { url: 'https://img/cover-1.jpg' },
+          coverSingle: { url: 'https://img/cover-2.jpg' },
+          actors: [
+            { name: '篠田あゆみ', face: 'https://img/shinoda.jpg' },
+            { name: 'みほの', face: 'https://img/mihono.jpg' },
+          ],
+        }),
+      ),
+    ]
+    const onUpgrade = vi.fn()
+
+    const loadPromise = loadJavInfo('MCBD-16', sources, {
+      hedgeDelay: 10,
+      sourceWaitTimeout: 50,
+      onUpgrade,
+    })
+
+    await vi.advanceTimersByTimeAsync(60)
+    const initial = await loadPromise
+    expect(initial?.source).toBe(JAV_SOURCE.JAVBUS)
+    expect(initial?.actors?.map(actor => actor.name)).toEqual(['篠田あゆみ', 'みほの'])
+
+    aveDeferred.resolve(info(JAV_SOURCE.AVENTERTAINMENTS, 'MCBD-16', {
+      actors: [
+        { name: 'みほの' },
+        { name: '篠田あゆみ' },
+      ],
+    }))
+    await vi.advanceTimersByTimeAsync(10)
+
+    expect(onUpgrade).toHaveBeenCalledOnce()
+    const upgraded = onUpgrade.mock.calls[0]![0] as JavInfo
+    expect(upgraded.actors?.map(actor => actor.name)).toEqual(['みほの', '篠田あゆみ'])
+    expect(upgraded.actors?.[0]?.face).toBe('https://img/mihono.jpg')
+    expect(upgraded.actors?.[1]?.face).toBe('https://img/shinoda.jpg')
+    expect(cache.set).toHaveBeenLastCalledWith(
+      'Fusion:MCBD-16',
+      expect.objectContaining({
+        actors: expect.arrayContaining([
+          expect.objectContaining({ name: 'みほの', face: 'https://img/mihono.jpg' }),
+        ]),
+      }),
     )
   })
 })

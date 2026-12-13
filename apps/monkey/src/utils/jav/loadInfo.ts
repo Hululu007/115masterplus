@@ -6,6 +6,7 @@ import {
   isJavInfoCacheable,
   isJavInfoForAvNumber,
   Jav,
+  JAV_SOURCE,
   normalizeAvNumber,
 } from './jav'
 
@@ -129,24 +130,71 @@ function dedupeActorsByNormalizedName(actors?: JavInfo['actors']): JavActorItem[
   return result
 }
 
-/** 比较两份演员表，优先采用人数更全的一方，并从另一方补齐头像与链接 */
+function hasOrderedCastSource(source?: string): boolean {
+  return source === JAV_SOURCE.AVENTERTAINMENTS
+}
+
+/** 判断新融合的演员表相比已返回结果是否有提升（人数增加、补齐头像或出场顺序优化） */
+function hasImprovedActors(
+  previous?: JavInfo['actors'],
+  next?: JavInfo['actors'],
+): boolean {
+  const prevList = dedupeActorsByNormalizedName(previous)
+  const nextList = dedupeActorsByNormalizedName(next)
+
+  if (nextList.length > prevList.length)
+    return true
+  if (nextList.length !== prevList.length || nextList.length === 0)
+    return false
+
+  const prevFaceCount = prevList.filter(item => Boolean(item.face)).length
+  const nextFaceCount = nextList.filter(item => Boolean(item.face)).length
+  if (nextFaceCount > prevFaceCount)
+    return true
+
+  return nextList.some((actor, index) => {
+    const prevActor = prevList[index]!
+    const prevKey = normalizeActressName(prevActor.name) || prevActor.name.toLowerCase()
+    const nextKey = normalizeActressName(actor.name) || actor.name.toLowerCase()
+    return prevKey !== nextKey
+  })
+}
+
+/** 比较两份演员表，优先采用人数更全或带出场顺序的一方，并从另一方补齐头像与链接 */
 function pickMoreCompleteActors(
   current?: JavInfo['actors'],
   fallback?: JavInfo['actors'],
-): JavInfo['actors'] {
+  currentSource?: string,
+  fallbackSource?: string,
+): { actors: JavInfo['actors'], source?: string } {
   const currentList = dedupeActorsByNormalizedName(current)
   const fallbackList = dedupeActorsByNormalizedName(fallback)
 
-  if (currentList.length === 0)
-    return fallbackList.length > 0 ? fallbackList : current
+  if (currentList.length === 0) {
+    return fallbackList.length > 0
+      ? { actors: fallbackList, source: fallbackSource }
+      : { actors: current, source: currentSource }
+  }
   if (fallbackList.length === 0)
-    return currentList
+    return { actors: currentList, source: currentSource }
 
   const currentFaceCount = currentList.filter(item => Boolean(item.face)).length
   const fallbackFaceCount = fallbackList.filter(item => Boolean(item.face)).length
 
-  const useFallback = fallbackList.length > currentList.length
-    || (fallbackList.length === currentList.length && currentFaceCount === 0 && fallbackFaceCount > 0)
+  let useFallback = false
+  if (fallbackList.length > currentList.length) {
+    useFallback = true
+  }
+  else if (fallbackList.length === currentList.length) {
+    const currentOrdered = hasOrderedCastSource(currentSource)
+    const fallbackOrdered = hasOrderedCastSource(fallbackSource)
+    if (fallbackOrdered && !currentOrdered)
+      useFallback = true
+    else if (currentOrdered && !fallbackOrdered)
+      useFallback = false
+    else
+      useFallback = currentFaceCount === 0 && fallbackFaceCount > 0
+  }
 
   const primaryList = useFallback ? fallbackList : currentList
   const secondaryList = useFallback ? currentList : fallbackList
@@ -157,7 +205,7 @@ function pickMoreCompleteActors(
     secondaryByKey.set(key, actor)
   }
 
-  return primaryList.map((actor) => {
+  const mergedActors = primaryList.map((actor) => {
     const key = normalizeActressName(actor.name) || actor.name.toLowerCase()
     const complement = secondaryByKey.get(key)
     if (!complement)
@@ -169,6 +217,11 @@ function pickMoreCompleteActors(
       url: actor.url || complement.url,
     }
   })
+
+  return {
+    actors: mergedActors,
+    source: useFallback ? fallbackSource : currentSource,
+  }
 }
 
 /** 保留高优先级来源已有字段，只从后续来源填充缺项（演员表与预览截图取更全一方）。 */
@@ -183,29 +236,39 @@ export function mergeJavInfo(
   if (!primary)
     return null
 
-  const mergedInfo = fallbacks.reduce<JavInfo>((current, fallback) => ({
-    ...current,
-    avNumber: current.avNumber || fallback.avNumber,
-    title: current.title || fallback.title,
-    date: current.date || fallback.date,
-    duration: current.duration || fallback.duration,
-    director: current.director?.length ? current.director : fallback.director,
-    actors: pickMoreCompleteActors(current.actors, fallback.actors),
-    studio: current.studio?.length ? current.studio : fallback.studio,
-    publisher: current.publisher?.length ? current.publisher : fallback.publisher,
-    cover: current.cover || fallback.cover || current.coverSingle || fallback.coverSingle,
-    coverSingle: current.coverSingle || fallback.coverSingle || current.cover || fallback.cover,
-    preview: (fallback.preview?.length ?? 0) > (current.preview?.length ?? 0)
-      ? fallback.preview
-      : (current.preview?.length ? current.preview : fallback.preview),
-    series: current.series?.length ? current.series : fallback.series,
-    category: current.category?.length ? current.category : fallback.category,
-    score: current.score ?? fallback.score,
-    scoreCount: current.scoreCount ?? fallback.scoreCount,
-    viewCount: current.viewCount ?? fallback.viewCount,
-    downloadCount: current.downloadCount ?? fallback.downloadCount,
-    comments: current.comments?.length ? current.comments : fallback.comments,
-  }), primary)
+  let actorsSource: string | undefined = primary.source
+  const mergedInfo = fallbacks.reduce<JavInfo>((current, fallback) => {
+    const pickedActors = pickMoreCompleteActors(
+      current.actors,
+      fallback.actors,
+      actorsSource,
+      fallback.source,
+    )
+    actorsSource = pickedActors.source
+    return {
+      ...current,
+      avNumber: current.avNumber || fallback.avNumber,
+      title: current.title || fallback.title,
+      date: current.date || fallback.date,
+      duration: current.duration || fallback.duration,
+      director: current.director?.length ? current.director : fallback.director,
+      actors: pickedActors.actors,
+      studio: current.studio?.length ? current.studio : fallback.studio,
+      publisher: current.publisher?.length ? current.publisher : fallback.publisher,
+      cover: current.cover || fallback.cover || current.coverSingle || fallback.coverSingle,
+      coverSingle: current.coverSingle || fallback.coverSingle || current.cover || fallback.cover,
+      preview: (fallback.preview?.length ?? 0) > (current.preview?.length ?? 0)
+        ? fallback.preview
+        : (current.preview?.length ? current.preview : fallback.preview),
+      series: current.series?.length ? current.series : fallback.series,
+      category: current.category?.length ? current.category : fallback.category,
+      score: current.score ?? fallback.score,
+      scoreCount: current.scoreCount ?? fallback.scoreCount,
+      viewCount: current.viewCount ?? fallback.viewCount,
+      downloadCount: current.downloadCount ?? fallback.downloadCount,
+      comments: current.comments?.length ? current.comments : fallback.comments,
+    }
+  }, primary)
   const coverCandidates = collectCoverCandidates(validInfos)
   return {
     ...mergedInfo,
@@ -388,7 +451,7 @@ async function waitForScheduledSource(
   return result
 }
 
-const BACKGROUND_COMPLETION_TIMEOUT_MS = 15000
+const BACKGROUND_COMPLETION_TIMEOUT_MS = 20000
 
 /** 提前返回后等待剩余来源，融合后若演员表更完整则缓存并通知调用方。 */
 function startBackgroundCompletion(
@@ -416,7 +479,7 @@ function startBackgroundCompletion(
     const merged = mergeJavInfo(avNumber, finalResults)
     if (!isJavInfoDisplayable(avNumber, merged))
       return
-    if ((merged.actors?.length ?? 0) <= (returned.actors?.length ?? 0))
+    if (!hasImprovedActors(returned.actors, merged.actors))
       return
     await cacheMergedInfo(avNumber, merged)
     logger.info('后备来源后台补全演员表完成', avNumber, merged.actors?.length)
@@ -640,8 +703,9 @@ async function loadJavInfoInternal(
         /** 3.3 首选源可立即采用；后备源命中时至少等到一张替代封面或全部来源结束。 */
         if (primarySourceIndex === 0 || hasFallbackCover || reachedLastSource) {
           await cacheMergedInfo(avNumber, mergedInfo)
-          /** 3.4 提前返回后，后备来源在后台继续补全演员表等字段，完成后通过 onUpgrade 回写。 */
-          if (onUpgrade && !reachedLastSource)
+          /** 3.4 提前返回后，未完成的来源（含超时但仍在途的慢首源）在后台继续补全演员表与出场顺序。 */
+          const hasPendingSource = scheduledSources.some(item => !item.getSettledResult())
+          if (onUpgrade && hasPendingSource)
             startBackgroundCompletion(avNumber, scheduledSources, results, mergedInfo, onUpgrade)
           else
             scheduledSources.forEach(source => source.cancel())

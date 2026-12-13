@@ -1,78 +1,74 @@
 <template>
-  <transition
-    enter-active-class="transition-all duration-300 ease-[var(--ui-ease-enter)]"
-    leave-active-class="transition-all duration-300 ease-[var(--ui-ease-exit)]"
-    enter-from-class="opacity-0"
-    leave-to-class="opacity-0"
+  <div
+    ref="controlBarRef"
+    :aria-hidden="!show"
+    :class="[
+      styles.controlBar.main,
+      show ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
+    ]"
   >
+    <div :class="styles.controlBar.bg" />
+    <!-- 视频控制栏 -->
     <div
-      v-if="show"
-      ref="controlBarRef"
-      :class="styles.controlBar.main"
+      :ref="controls.mainRef"
+      :class="[styles.controlBar.mainContent]"
     >
-      <div :class="styles.controlBar.bg" />
-      <!-- 视频控制栏 -->
+      <div :class="styles.controlBar.progressRow">
+        <!-- 进度条 -->
+        <ProgressBar />
+      </div>
       <div
-        :ref="controls.mainRef"
-        :class="[styles.controlBar.mainContent]"
+        :class="[styles.controlBar.mainBar]"
       >
-        <div :class="styles.controlBar.progressRow">
-          <!-- 进度条 -->
-          <ProgressBar />
+        <div :class="styles.controlBar.mainBarLeft">
+          <!-- 上一集按钮 -->
+          <EpisodeButton
+            type="playPrevious"
+            :disabled="!rootProps.hasPrevious"
+            :on-click="handlePlayPrevious"
+          />
+          <!-- 播放按钮 -->
+          <PlayButton />
+          <!-- 下一集按钮 -->
+          <EpisodeButton
+            type="playNext"
+            :disabled="!rootProps.hasNext"
+            :on-click="handlePlayNext"
+          />
+          <!-- 音量控制 -->
+          <VolumeControl />
+          <TimeDisplay class="hidden sm:flex" />
         </div>
-        <div
-          :class="[styles.controlBar.mainBar]"
-        >
-          <div :class="styles.controlBar.mainBarLeft">
-            <!-- 上一集按钮 -->
-            <EpisodeButton
-              type="playPrevious"
-              :disabled="!rootProps.hasPrevious"
-              :on-click="handlePlayPrevious"
-            />
-            <!-- 播放按钮 -->
-            <PlayButton />
-            <!-- 下一集按钮 -->
-            <EpisodeButton
-              type="playNext"
-              :disabled="!rootProps.hasNext"
-              :on-click="handlePlayNext"
-            />
-            <!-- 音量控制 -->
-            <VolumeControl />
-            <TimeDisplay class="hidden sm:flex" />
-          </div>
-          <div :class="styles.controlBar.mainBarRight">
-            <ExpandableControlGroup>
-              <template #expanded>
-                <!-- 画面变换 -->
-                <TransformButton />
-                <!-- 视频色彩 -->
-                <VideoEnhanceSettings />
-                <!-- 音频轨道 -->
-                <AudioTrackButton />
-              </template>
-              <!-- 字幕按钮 -->
-              <SubtitleButton />
-            </ExpandableControlGroup>
+        <div :class="styles.controlBar.mainBarRight">
+          <ExpandableControlGroup>
+            <template #expanded>
+              <!-- 画面变换 -->
+              <TransformButton />
+              <!-- 视频色彩 -->
+              <VideoEnhanceSettings />
+              <!-- 音频轨道 -->
+              <AudioTrackButton />
+            </template>
+            <!-- 字幕按钮 -->
+            <SubtitleButton />
+          </ExpandableControlGroup>
 
-            <!-- 打点 -->
-            <MarkersButton />
-            <!-- 倍速控制 -->
-            <PlaybackRateButton />
-            <!-- 画质控制 -->
-            <QualityButton />
-            <!-- 画中画 -->
-            <PipButton />
-            <!-- 剧院模式 -->
-            <TheatreButton />
-            <!-- 全屏控制 -->
-            <FullscreenButton />
-          </div>
+          <!-- 打点 -->
+          <MarkersButton />
+          <!-- 倍速控制 -->
+          <PlaybackRateButton />
+          <!-- 画质控制 -->
+          <QualityButton />
+          <!-- 画中画 -->
+          <PipButton />
+          <!-- 剧院模式 -->
+          <TheatreButton />
+          <!-- 全屏控制 -->
+          <FullscreenButton />
         </div>
       </div>
     </div>
-  </transition>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -101,8 +97,8 @@ import VolumeControl from './VolumeControl.vue'
 const styles = clsx({
   controlBar: {
     main: [
-      'pointer-events-auto relative z-10',
-      'transform-gpu',
+      'absolute inset-x-0 bottom-0 z-10',
+      'transform-gpu transition-opacity duration-300 ease-[var(--ui-ease-standard)]',
     ],
     bg: [
       'absolute inset-0 top-[-140%]',

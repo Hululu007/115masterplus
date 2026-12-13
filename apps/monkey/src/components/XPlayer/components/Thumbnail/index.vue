@@ -94,7 +94,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {})
 
 const styles = clsx({
-  root: ['pointer-events-none absolute -top-2', '[will-change:transform]'],
+  root: ['pointer-events-none absolute -top-2 z-30', '[will-change:transform]'],
   image: {
     root: [
       'relative mb-1.5 flex items-center justify-center overflow-hidden rounded-lg',
@@ -241,7 +241,7 @@ function usePreviewContainer() {
       const offsetX = props.progressBarWidth * (props.position / 100)
       const offset = offsetCenter + offsetX
       const min = 0
-      const max = props.progressBarWidth - thumbnailWidth
+      const max = Math.max(0, props.progressBarWidth - thumbnailWidth)
       const result = number.boundary(offset, min, max)
       previewTransform.value = result
     },

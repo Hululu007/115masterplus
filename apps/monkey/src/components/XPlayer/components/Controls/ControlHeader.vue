@@ -1,26 +1,22 @@
 <template>
-  <transition
-    enter-active-class="transition-all duration-300 ease-[var(--ui-ease-enter)]"
-    leave-active-class="transition-all duration-300 ease-[var(--ui-ease-exit)]"
-    enter-from-class="opacity-0"
-    leave-to-class="opacity-0"
+  <div
+    ref="controlHeaderRef"
+    :aria-hidden="!show"
+    :class="[
+      styles.root,
+      show ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
+    ]"
   >
+    <div :class="styles.bg" />
     <div
-      v-if="show"
-      ref="controlHeaderRef"
-      :class="[styles.root]"
+      :class="[
+        styles.content.root,
+      ]"
     >
-      <div :class="styles.bg" />
-      <div
-        :class="[
-          styles.content.root,
-        ]"
-      >
-        <slot name="left" />
-        <slot name="right" />
-      </div>
+      <slot name="left" />
+      <slot name="right" />
     </div>
-  </transition>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -41,8 +37,8 @@ const { controls } = usePlayerContext()
 
 const styles = clsx({
   root: [
-    'relative z-10',
-    'transform-gpu',
+    'absolute inset-x-0 top-0 z-10',
+    'transform-gpu transition-opacity duration-300 ease-[var(--ui-ease-standard)]',
   ],
   content: {
     root: 'relative flex items-start justify-between gap-4 px-5 pt-4 pb-5',

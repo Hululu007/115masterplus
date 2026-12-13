@@ -97,7 +97,7 @@ export class AVEntertainments extends Jav {
   searchUrl = ''
   request = new GMRequest({
     redirect: 'follow',
-    timeout: 10000,
+    timeout: 15000,
   })
 
   private infoRows = new Map<string, Element>()

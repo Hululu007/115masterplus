@@ -16,7 +16,7 @@ import { usePlayerContext } from '@/components/XPlayer/hooks/usePlayerProvide'
 import { clsx } from '@/utils/clsx'
 
 const styles = clsx({
-  mask: 'relative flex-1',
+  mask: 'absolute inset-0 z-0',
 })
 
 const {

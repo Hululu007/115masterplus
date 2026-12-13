@@ -26,13 +26,16 @@ export function useControlsMouseDetection(elementRef: Ref<HTMLElement | null>) {
       controls.setHovering(false)
   }
 
-  watch(isOutside, (outside, _, onCleanup) => {
-    if (!outside) {
+  watch([isOutside, controls.visible], ([outside, visible], _, onCleanup) => {
+    if (!outside && visible) {
       setHovered(true)
 
       onCleanup(() => {
         setHovered(false)
       })
+    }
+    else {
+      setHovered(false)
     }
   })
 

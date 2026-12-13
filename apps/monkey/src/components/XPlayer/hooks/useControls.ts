@@ -1,7 +1,10 @@
 import type { PlayerContext } from './usePlayerProvide'
 import { useEventListener, useThrottleFn } from '@vueuse/core'
 import { computed, onUnmounted, shallowRef, watch } from 'vue'
+import { EVENTS } from '@/components/XPlayer/events'
 
+/** 延迟显示控制栏时间 */
+const DELAY_SHOW_CONTROLS_TIME = 150
 /** 延迟隐藏控制栏时间 */
 const DELAY_HIDE_CONTROLS_TIME = 1000
 /** 控制栏鼠标移动节流时间 */
@@ -32,13 +35,20 @@ export function useControls(ctx: PlayerContext) {
   const manualHovering = shallowRef(false)
   const isHovering = computed(() => manualHovering.value || hoverSources.value.size > 0)
 
-  /** 是否禁止自动隐藏控制栏（hover 优先，其次是拖拽和弹窗） */
+  /** 是否处于暂停状态 */
+  const isPaused = computed(() => Boolean(ctx.playerCore?.value?.paused))
+
+  /** 是否禁止自动隐藏控制栏（暂停、hover 优先，其次是拖拽和弹窗） */
   const disabledAutoHide = computed(
-    () => isHovering.value
+    () => isPaused.value
+      || isHovering.value
       || isDragging.value
       || hasOpenPopup.value
       || ctx.rootPropsVm.showPlaylist.value,
   )
+
+  /** 延迟显示控制栏计时器 */
+  let showControlsTimer: number | null = null
 
   /** 隐藏控制栏计时器 */
   let hideControlsTimer: number | null = null
@@ -62,13 +72,23 @@ export function useControls(ctx: PlayerContext) {
     ].some(Boolean),
   )
 
+  /** 清除延迟显示控制栏计时器 */
+  const stopShowControlsTimer = () => {
+    if (showControlsTimer) {
+      clearTimeout(showControlsTimer)
+      showControlsTimer = null
+    }
+  }
+
   /** 显示控制栏 */
   const show = () => {
+    stopShowControlsTimer()
     visible.value = true
   }
 
   /** 隐藏控制栏 */
   const hide = () => {
+    stopShowControlsTimer()
     visible.value = false
   }
 
@@ -150,16 +170,27 @@ export function useControls(ctx: PlayerContext) {
     startAutoHideTimer()
   }
 
+  /** 延迟显示控制栏（连续移动不重置计时，避免滑过播放器时永远不出现） */
+  const scheduleRevealOnActivity = () => {
+    stopLeaveHideTimer()
+    if (showControlsTimer !== null)
+      return
+    showControlsTimer = window.setTimeout(() => {
+      showControlsTimer = null
+      revealOnActivity()
+    }, DELAY_SHOW_CONTROLS_TIME)
+  }
+
   /** 鼠标移动节流刷新 */
   const throttledRevealOnActivity = useThrottleFn(
     revealOnActivity,
     ROOT_MOUSE_MOVE_THROTTLE_TIME,
   )
 
-  /** 鼠标进入或移动：控制栏隐藏时立即显示，避免被节流吞掉 */
+  /** 鼠标进入或移动：控制栏隐藏时延迟显示，避免瞬时划过闪烁 */
   const handleRootPointerActive = () => {
     if (!visible.value) {
-      revealOnActivity()
+      scheduleRevealOnActivity()
       return
     }
     stopLeaveHideTimer()
@@ -168,6 +199,7 @@ export function useControls(ctx: PlayerContext) {
 
   /** 鼠标离开 */
   const handleRootMouseLeave = () => {
+    stopShowControlsTimer()
     if (disabledHideOnMouseLeave.value || disabledAutoHide.value) {
       return
     }
@@ -181,6 +213,24 @@ export function useControls(ctx: PlayerContext) {
       stopAutoHideTimer()
       hide()
     }, ROOT_MOUSE_LEAVE_DEBOUNCE_TIME)
+  }
+
+  /** 开始播放时立即隐藏控制栏（拖拽、弹窗或播放列表展开时除外） */
+  const handlePlayStart = () => {
+    if (isDragging.value || hasOpenPopup.value || ctx.rootPropsVm.showPlaylist.value)
+      return
+    stopShowControlsTimer()
+    stopLeaveHideTimer()
+    stopAutoHideTimer()
+    hide()
+  }
+
+  /** 暂停或播放结束时立即显示并保持常显 */
+  const handlePlayPause = () => {
+    stopShowControlsTimer()
+    stopLeaveHideTimer()
+    stopAutoHideTimer()
+    show()
   }
 
   // 监听控制栏高度
@@ -204,13 +254,24 @@ export function useControls(ctx: PlayerContext) {
   useEventListener(ctx.refs.rootRef, 'pointermove', handleRootPointerActive)
   useEventListener(ctx.refs.rootRef, 'mouseleave', handleRootMouseLeave)
 
+  // 监听播放状态变化：开始播放立即隐藏，暂停/结束立即显示
+  ctx.eventMitt?.on(EVENTS.PLAY, handlePlayStart)
+  ctx.eventMitt?.on(EVENTS.PLAYING, handlePlayStart)
+  ctx.eventMitt?.on(EVENTS.PAUSED, handlePlayPause)
+  ctx.eventMitt?.on(EVENTS.ENDED, handlePlayPause)
+
   onUnmounted(() => {
+    stopShowControlsTimer()
     stopAutoHideTimer()
     stopLeaveHideTimer()
     if (hideControlsLeaveLockTimer) {
       clearTimeout(hideControlsLeaveLockTimer)
       hideControlsLeaveLockTimer = null
     }
+    ctx.eventMitt?.off(EVENTS.PLAY, handlePlayStart)
+    ctx.eventMitt?.off(EVENTS.PLAYING, handlePlayStart)
+    ctx.eventMitt?.off(EVENTS.PAUSED, handlePlayPause)
+    ctx.eventMitt?.off(EVENTS.ENDED, handlePlayPause)
   })
 
   /** 标记指定区域进入 hover */
@@ -230,6 +291,8 @@ export function useControls(ctx: PlayerContext) {
     const next = new Set(hoverSources.value)
     next.delete(token)
     hoverSources.value = next
+    if (visible.value && !disabledAutoHide.value)
+      startAutoHideTimer()
   }
 
   /** 设置 hover 状态 */

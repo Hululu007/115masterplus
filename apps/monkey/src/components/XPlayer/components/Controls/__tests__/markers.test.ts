@@ -172,10 +172,15 @@ describe('progressBar 打点刻度', () => {
     expect(ticks[1].style.left).toBe('75%')
     expect(ticks[1].getAttribute('title')).toBeNull()
 
-    // 悬停已命名打点 → 显示 [data-marker-tip]
+    // 悬停已命名打点 → 自动展开预览浮层并显示 [data-marker-tip]
     ticks[0].dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }))
     await nextTick()
-    expect(host.querySelector('[data-marker-tip]')?.textContent?.trim()).toBe('第一幕')
+    expect(isPreviewVisibleRef.value).toBe(true)
+    expect(previewTimeRef.value).toBe(50)
+    expect(previewProgressRef.value).toBe(25)
+    const tip = host.querySelector<HTMLElement>('[data-marker-tip]')
+    expect(tip?.textContent?.trim()).toBe('第一幕')
+    expect(tip?.parentElement?.parentElement?.style.display).not.toBe('none')
 
     // 移出后消失
     ticks[0].dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))

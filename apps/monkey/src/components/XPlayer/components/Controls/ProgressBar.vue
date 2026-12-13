@@ -81,7 +81,11 @@
             data-marker-out-tick
             :data-marker-id="marker.id"
             :style="{ left: `${Math.min(100, Math.max(0, (marker.endTime! / duration) * 100))}%` }"
-            class="pointer-events-none absolute top-1/2 z-[8] h-3 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-200 shadow-[0_0_5px_rgba(0,0,0,0.9)] ring-1 ring-black/40 transition-[height] duration-150 group-hover/progress:h-4 group-data-[dragging=true]/progress:h-4"
+            class="pointer-events-auto absolute top-1/2 z-[8] h-3 w-[3px] -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full bg-amber-200 shadow-[0_0_5px_rgba(0,0,0,0.9)] ring-1 ring-black/40 transition-[height] duration-150 group-hover/progress:h-4 group-data-[dragging=true]/progress:h-4"
+            @mouseenter="handleMarkerMouseEnter(marker)"
+            @mouseleave="handleMarkerMouseLeave(marker)"
+            @mousedown.stop
+            @click.stop="handleMarkerClick(marker)"
           />
         </template>
         <div
@@ -227,7 +231,7 @@ const styles = clsx({
     layer: 'pointer-events-none absolute inset-x-0 top-0 bottom-0',
     itemWrapper: [
       'pointer-events-auto absolute top-0 bottom-0 -translate-x-1/2',
-      'z-10 flex w-3 cursor-pointer items-center justify-center',
+      'z-10 flex w-4 cursor-pointer items-center justify-center',
       'group/marker',
     ],
     tick: [
@@ -261,6 +265,7 @@ function getRangeStyle(start: number, end: number) {
   }
 }
 const hoveredMarkerId = shallowRef<string | null>(null)
+let previewOpenedByMarker = false
 
 /** 从 hook 中解构所有需要的状态和方法 */
 const {
@@ -293,7 +298,21 @@ const hoveredMarkerLabel = computed(() => {
   const matched = rangedMarkers.value.find(
     marker => activeTime >= marker.time && activeTime <= marker.endTime! && marker.label.trim().length > 0,
   )
-  return matched?.label.trim() ?? ''
+  if (matched)
+    return matched.label.trim()
+  const toleranceSec = (10 / Math.max(progressBarWidth.value || 0, 200)) * duration.value
+  let closest: MarkerItem | null = null
+  let closestDiff = Number.POSITIVE_INFINITY
+  for (const marker of markerList.value) {
+    if (!marker.label.trim())
+      continue
+    const diff = Math.abs(marker.time - activeTime)
+    if (diff <= toleranceSec && diff < closestDiff) {
+      closest = marker
+      closestDiff = diff
+    }
+  }
+  return closest?.label.trim() ?? ''
 })
 
 function handleMarkerClick(marker: MarkerItem) {
@@ -302,11 +321,23 @@ function handleMarkerClick(marker: MarkerItem) {
 
 function handleMarkerMouseEnter(marker: MarkerItem) {
   hoveredMarkerId.value = marker.id
+  if (duration.value > 0) {
+    if (!isPreviewVisible.value)
+      previewOpenedByMarker = true
+    previewTime.value = marker.time
+    previewProgress.value = Math.min(100, Math.max(0, (marker.time / duration.value) * 100))
+    isPreviewVisible.value = true
+  }
 }
 
 function handleMarkerMouseLeave(marker: MarkerItem) {
   if (hoveredMarkerId.value === marker.id)
     hoveredMarkerId.value = null
+  if (previewOpenedByMarker) {
+    previewOpenedByMarker = false
+    if (!isDragging.value)
+      isPreviewVisible.value = false
+  }
 }
 
 /** 缩略图组件引用 */
@@ -319,6 +350,7 @@ const canplay = computed(() => {
 
 function handleWrapperMouseLeave() {
   hoveredMarkerId.value = null
+  previewOpenedByMarker = false
   handleBarWrapperMouseLeave()
 }
 

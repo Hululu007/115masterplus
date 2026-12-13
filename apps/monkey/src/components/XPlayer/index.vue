@@ -226,12 +226,12 @@ function closeError() {
     playerCore.value.loadError = undefined
 }
 
-// 监听控制栏可见性，直接设置光标样式
+/** 监听控制栏可见性，直接设置光标样式 */
 watch(
-  () => controls.visible.value,
-  (visible) => {
-    if (rootRef.value) {
-      rootRef.value.style.cursor = visible ? 'auto' : 'none'
+  [() => controls.visible.value, rootRef],
+  ([visible, el]) => {
+    if (el) {
+      el.style.cursor = visible ? 'auto' : 'none'
     }
   },
   { immediate: true },
