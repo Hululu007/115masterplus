@@ -1,12 +1,12 @@
 <template>
   <div
     ref="rootRef"
-    class="relative aspect-video w-36 shrink-0 overflow-hidden rounded-xl bg-black/80 sm:w-44"
+    class="relative aspect-video w-full overflow-hidden bg-black/80"
   >
     <canvas
       v-show="loaded"
       ref="canvasRef"
-      class="block size-full object-cover"
+      class="block size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
     />
     <div
       v-if="!loaded"

@@ -107,21 +107,35 @@ describe('useControls hover & visibility', () => {
     expect(controls.visible.value).toBe(true)
   })
 
-  it('shows immediately on PAUSED / ENDED and stays visible while paused', async () => {
+  it('shows immediately on PAUSED / ENDED and hides after delay when unhovered', async () => {
     const { rootEl, controls, playerCore, eventMitt, ctx } = mountControlsHost()
     await nextTick()
 
     eventMitt.emit(EVENTS.PLAY, ctx)
     expect(controls.visible.value).toBe(false)
 
+    // Hovering keeps paused controls visible
+    const hoverToken = Symbol('controls')
+    controls.enterHover(hoverToken)
     playerCore.value.paused = true
     eventMitt.emit(EVENTS.PAUSED, ctx)
     expect(controls.visible.value).toBe(true)
-
-    // Does not auto-hide or hide on mouseleave while paused
-    rootEl.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
     vi.advanceTimersByTime(1500)
     expect(controls.visible.value).toBe(true)
+
+    // Leaving hover hides paused controls after DELAY_HIDE_CONTROLS_TIME (1000ms)
+    controls.leaveHover(hoverToken)
+    vi.advanceTimersByTime(999)
+    expect(controls.visible.value).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(controls.visible.value).toBe(false)
+
+    // Showing again while paused and leaving root hides after mouseleave debounce (30ms)
+    eventMitt.emit(EVENTS.PAUSED, ctx)
+    expect(controls.visible.value).toBe(true)
+    rootEl.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
+    vi.advanceTimersByTime(30)
+    expect(controls.visible.value).toBe(false)
 
     // ENDED also reveals controls immediately
     playerCore.value.paused = false

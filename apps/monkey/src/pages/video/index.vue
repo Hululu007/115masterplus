@@ -232,21 +232,8 @@
                 <Playlist
                   :pick-code="params.pickCode.value"
                   :playlist="DataPlaylist"
-                  :markers="DataMarkers.markers.value"
-                  :segment-only-mode="Boolean(xplayerRef?.segmentOnlyMode)"
-                  :thumbnails-ready="DataThumbnails.isInited.value"
-                  :on-thumbnail-request="onThumbnailRequest"
                   @play="handleChangeVideo"
                   @close="handleClosePlaylist"
-                  @marker-seek="(m) => xplayerRef?.seekToMarker(m)"
-                  @marker-mark-in="() => xplayerRef?.markInAtCurrentTime()"
-                  @marker-mark-out="() => xplayerRef?.markOutAtCurrentTime()"
-                  @marker-set-start="(id) => xplayerRef?.setMarkerStartAtCurrentTime(id)"
-                  @marker-set-end="(id) => xplayerRef?.setMarkerEndAtCurrentTime(id)"
-                  @marker-clear-end="(id) => xplayerRef?.clearMarkerEnd(id)"
-                  @marker-update="DataMarkers.update"
-                  @marker-remove="DataMarkers.remove"
-                  @marker-toggle-segment-only="() => xplayerRef?.toggleSegmentOnlyMode()"
                 />
               </div>
             </aside>
@@ -256,9 +243,26 @@
     </div>
 
     <!-- 页面下方内容 -->
-    <div v-if="showMovieInfo && !isFullscreen" :class="props.overlay ? styles.container.pageFlowOverlay : styles.container.pageFlow">
+    <div v-if="(hasMarkers || showMovieInfo) && !isFullscreen" :class="props.overlay ? styles.container.pageFlowOverlay : styles.container.pageFlow">
+      <!-- 视频打点卡片区 -->
+      <MarkerSection
+        v-if="hasMarkers"
+        :markers="DataMarkers.markers.value"
+        :segment-only-mode="Boolean(xplayerRef?.segmentOnlyMode)"
+        :thumbnails-ready="DataThumbnails.isInited.value"
+        :on-thumbnail-request="onThumbnailRequest"
+        @seek="(m) => xplayerRef?.seekToMarker(m)"
+        @mark-in="() => xplayerRef?.markInAtCurrentTime()"
+        @mark-out="() => xplayerRef?.markOutAtCurrentTime()"
+        @set-start="(id) => xplayerRef?.setMarkerStartAtCurrentTime(id)"
+        @set-end="(id) => xplayerRef?.setMarkerEndAtCurrentTime(id)"
+        @clear-end="(id) => xplayerRef?.clearMarkerEnd(id)"
+        @update="DataMarkers.update"
+        @remove="DataMarkers.remove"
+        @toggle-segment-only="() => xplayerRef?.toggleSegmentOnlyMode()"
+      />
       <!-- 电影信息 -->
-      <MovieInfo :movie-infos="DataMovieInfo" />
+      <MovieInfo v-if="showMovieInfo" :movie-infos="DataMovieInfo" />
     </div>
 
     <!-- 移动端：底部抽屉播放列表 -->
@@ -275,21 +279,8 @@
       <Playlist
         :pick-code="params.pickCode.value"
         :playlist="DataPlaylist"
-        :markers="DataMarkers.markers.value"
-        :segment-only-mode="Boolean(xplayerRef?.segmentOnlyMode)"
-        :thumbnails-ready="DataThumbnails.isInited.value"
-        :on-thumbnail-request="onThumbnailRequest"
         @play="handleChangeVideo"
         @close="handleClosePlaylist"
-        @marker-seek="(m) => xplayerRef?.seekToMarker(m)"
-        @marker-mark-in="() => xplayerRef?.markInAtCurrentTime()"
-        @marker-mark-out="() => xplayerRef?.markOutAtCurrentTime()"
-        @marker-set-start="(id) => xplayerRef?.setMarkerStartAtCurrentTime(id)"
-        @marker-set-end="(id) => xplayerRef?.setMarkerEndAtCurrentTime(id)"
-        @marker-clear-end="(id) => xplayerRef?.clearMarkerEnd(id)"
-        @marker-update="DataMarkers.update"
-        @marker-remove="DataMarkers.remove"
-        @marker-toggle-segment-only="() => xplayerRef?.toggleSegmentOnlyMode()"
       />
     </Drawer>
   </div>
@@ -338,6 +329,7 @@ import { FileActionMenu } from './components/FileActionMenu'
 import HeaderInfo from './components/HeaderInfo/index.vue'
 import MovieInfo from './components/MovieInfo/index.vue'
 import Playlist from './components/Playlist/index.vue'
+import MarkerSection from './components/Playlist/MarkerSection.vue'
 import { useDataFileInfo } from './data/useDataFileInfo'
 import { useDataHistory } from './data/useDataHistory'
 import { useMark } from './data/useDataMark'
@@ -464,6 +456,7 @@ const DataHistory = useDataHistory()
 const DataMark = useMark(DataFileInfo)
 /** 打点 */
 const DataMarkers = useDataMarkers(params.pickCode, DataFileInfo)
+const hasMarkers = computed(() => DataMarkers.markers.value.length > 0)
 /** 移动操作 */
 const moveAction = useMoveAction()
 

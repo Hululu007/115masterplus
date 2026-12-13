@@ -2,10 +2,10 @@
   <section
     v-if="markers.length > 0"
     data-playlist-marker-section
-    class="border-base-content/10 flex shrink-0 flex-col gap-2.5 border-b pb-3"
+    class="flex w-full flex-col gap-3"
   >
     <!-- 紧凑标题栏：折叠标题 + 快捷打点/出点 + 只播开关 -->
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
       <button
         type="button"
         data-playlist-marker-toggle
@@ -66,93 +66,91 @@
     </div>
 
     <template v-if="expanded">
-      <ul
-        class="flex max-h-80 flex-col gap-2 overflow-y-auto pr-0.5"
-        :class="scrollbar()"
-      >
+      <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
         <li
           v-for="item in markers"
           :key="item.id"
           data-playlist-marker-item
-          class="group hover:bg-base-content/8 -mx-1 flex cursor-pointer items-center gap-2.5 rounded-xl p-1 transition-colors"
+          class="group relative cursor-pointer overflow-hidden rounded-xl border border-white/10 bg-black/80 shadow-sm transition-all duration-150 hover:border-amber-400/50 hover:shadow-lg"
           @click="handleSeek(item)"
         >
-          <!-- 左侧大缩略图 + 时间角标 -->
           <MarkerThumb
             :marker-id="item.id"
             :time="item.time"
             :thumbnails-ready="thumbnailsReady"
             :on-thumbnail-request="onThumbnailRequest"
           >
+            <!-- 左上角时间/区间角标 -->
             <span
-              class="app-font-time pointer-events-none absolute right-1.5 bottom-1.5 rounded px-1.5 py-0.5 font-mono text-[10px] leading-none font-medium tabular-nums"
+              class="app-font-time pointer-events-none absolute top-2 left-2 z-10 rounded-md px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums backdrop-blur-sm"
               :class="hasMarkerRange(item)
-                ? 'border border-amber-400/45 bg-black/80 text-amber-300'
-                : 'bg-black/75 text-white/95'"
+                ? 'border border-amber-400/45 bg-black/75 text-amber-300'
+                : 'bg-black/65 text-white/95'"
             >
               {{ formatMarkerRange(item.time, item.endTime) }}<span v-if="segmentOnlyMode && !hasMarkerRange(item)" class="ml-0.5 opacity-75">+5m</span>
             </span>
-          </MarkerThumb>
 
-          <!-- 右侧信息与三点操作 -->
-          <div class="flex min-w-0 flex-1 items-center gap-1">
-            <!-- 行内编辑 -->
-            <div v-if="editingId === item.id" class="flex min-w-0 flex-1 items-center gap-1" @click.stop>
-              <input
-                :ref="(el) => { if (el) editInputRef = el as HTMLInputElement }"
-                v-model="editingLabel"
-                type="text"
-                class="input input-xs focus:border-primary h-6 min-w-0 flex-1 text-xs"
-                placeholder="输入备注..."
-                @keydown.stop
-                @keydown.enter.stop="saveEdit(item.id)"
-                @keydown.esc.stop="saveEdit(item.id)"
-                @blur="saveEdit(item.id)"
-              >
-              <Button
-                variant="ghost"
-                size="xs"
-                shape="circle"
-                title="保存"
-                @mousedown.prevent
-                @click.stop="saveEdit(item.id)"
-              >
-                <Icon :name="I.TOAST_SUCCESS" class="text-success size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="xs"
-                shape="circle"
-                title="取消"
-                @mousedown.prevent
-                @click.stop="cancelEdit"
-              >
-                <Icon :name="I.CLOSE" class="size-3.5" />
-              </Button>
-            </div>
+            <!-- 右上角三点操作按钮 -->
+            <Button
+              v-if="editingId !== item.id"
+              variant="ghost"
+              size="xs"
+              shape="circle"
+              class="absolute top-1.5 right-1.5 z-10 bg-black/55 text-white/85 opacity-80 backdrop-blur-sm transition-opacity group-hover:opacity-100 hover:bg-black/80 hover:text-white"
+              title="打点操作"
+              aria-label="打点操作"
+              data-playlist-marker-more
+              @click.stop="openMenu($event, item)"
+            >
+              <Icon :name="I.MORE" class="size-4" />
+            </Button>
 
-            <!-- 正常展示 -->
-            <template v-else>
+            <!-- 底部渐变遮罩：标题与行内编辑 -->
+            <div class="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2.5 pt-7 pb-2">
+              <div v-if="editingId === item.id" class="flex min-w-0 items-center gap-1" @click.stop>
+                <input
+                  :ref="(el) => { if (el) editInputRef = el as HTMLInputElement }"
+                  v-model="editingLabel"
+                  type="text"
+                  class="input input-xs focus:border-primary h-6 min-w-0 flex-1 border-white/25 bg-black/60 text-xs text-white placeholder:text-white/50"
+                  placeholder="输入备注..."
+                  @keydown.stop
+                  @keydown.enter.stop="saveEdit(item.id)"
+                  @keydown.esc.stop="saveEdit(item.id)"
+                  @blur="saveEdit(item.id)"
+                >
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  shape="circle"
+                  class="shrink-0 bg-black/50 hover:bg-black/75"
+                  title="保存"
+                  @mousedown.prevent
+                  @click.stop="saveEdit(item.id)"
+                >
+                  <Icon :name="I.TOAST_SUCCESS" class="text-success size-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  shape="circle"
+                  class="shrink-0 bg-black/50 text-white/80 hover:bg-black/75 hover:text-white"
+                  title="取消"
+                  @mousedown.prevent
+                  @click.stop="cancelEdit"
+                >
+                  <Icon :name="I.CLOSE" class="size-3.5" />
+                </Button>
+              </div>
               <div
-                class="line-clamp-2 min-w-0 flex-1 text-xs leading-snug font-medium"
+                v-else
+                class="line-clamp-2 text-xs leading-snug font-medium text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                 :title="item.label || '未命名打点'"
               >
                 {{ item.label || '未命名打点' }}
               </div>
-              <Button
-                variant="ghost"
-                size="xs"
-                shape="circle"
-                class="text-base-content/55 hover:text-base-content shrink-0 opacity-75 group-hover:opacity-100"
-                title="打点操作"
-                aria-label="打点操作"
-                data-playlist-marker-more
-                @click.stop="openMenu($event, item)"
-              >
-                <Icon :name="I.MORE" class="size-4" />
-              </Button>
-            </template>
-          </div>
+            </div>
+          </MarkerThumb>
         </li>
       </ul>
     </template>
@@ -170,7 +168,7 @@
 <script setup lang="ts">
 import type { ActionMenuGroup } from '@115master/ui'
 import type { MarkerItem, ThumbnailRequest } from '@/components/XPlayer/types'
-import { ActionMenu, Button, scrollbar } from '@115master/ui'
+import { ActionMenu, Button } from '@115master/ui'
 import { computed, nextTick, ref, shallowRef } from 'vue'
 import { I, Icon } from '@/icons'
 import { actionIcon } from '@/utils/action'

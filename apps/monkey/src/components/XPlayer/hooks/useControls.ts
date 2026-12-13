@@ -35,13 +35,9 @@ export function useControls(ctx: PlayerContext) {
   const manualHovering = shallowRef(false)
   const isHovering = computed(() => manualHovering.value || hoverSources.value.size > 0)
 
-  /** 是否处于暂停状态 */
-  const isPaused = computed(() => Boolean(ctx.playerCore?.value?.paused))
-
-  /** 是否禁止自动隐藏控制栏（暂停、hover 优先，其次是拖拽和弹窗） */
+  /** 是否禁止自动隐藏控制栏（hover 优先，其次是拖拽、弹窗和播放列表） */
   const disabledAutoHide = computed(
-    () => isPaused.value
-      || isHovering.value
+    () => isHovering.value
       || isDragging.value
       || hasOpenPopup.value
       || ctx.rootPropsVm.showPlaylist.value,
@@ -225,12 +221,12 @@ export function useControls(ctx: PlayerContext) {
     hide()
   }
 
-  /** 暂停或播放结束时立即显示并保持常显 */
+  /** 暂停或播放结束时立即显示，未悬停控件时按延迟自动隐藏 */
   const handlePlayPause = () => {
     stopShowControlsTimer()
     stopLeaveHideTimer()
-    stopAutoHideTimer()
     show()
+    startAutoHideTimer()
   }
 
   // 监听控制栏高度

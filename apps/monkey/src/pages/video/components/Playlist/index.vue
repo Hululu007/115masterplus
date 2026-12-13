@@ -25,31 +25,6 @@
       data-app-playlist-scroll
       :class="[scrollbar(), styles.playlist.content]"
     >
-      <MarkerSection
-        v-if="markers && markers.length > 0"
-        :markers="markers"
-        :segment-only-mode="segmentOnlyMode"
-        :thumbnails-ready="thumbnailsReady"
-        :on-thumbnail-request="onThumbnailRequest"
-        @seek="emit('markerSeek', $event)"
-        @mark-in="emit('markerMarkIn')"
-        @mark-out="emit('markerMarkOut')"
-        @set-start="emit('markerSetStart', $event)"
-        @set-end="emit('markerSetEnd', $event)"
-        @clear-end="emit('markerClearEnd', $event)"
-        @update="(id, patch) => emit('markerUpdate', id, patch)"
-        @remove="emit('markerRemove', $event)"
-        @toggle-segment-only="emit('markerToggleSegmentOnly')"
-      />
-
-      <div
-        v-if="markers && markers.length > 0"
-        class="text-base-content/55 flex items-center justify-between text-xs font-medium"
-      >
-        <span>目录列表</span>
-        <span v-if="playlist.state?.data?.length" class="tabular-nums">({{ playlist.state.data.length }})</span>
-      </div>
-
       <div v-if="playlist.error" class="flex flex-col items-center gap-3">
         <StatusFeedback status="info" v-bind="errorFeedback(playlist.error)" />
         <Button
@@ -82,7 +57,6 @@
 <script setup lang="ts">
 import type { Share } from '@115master/drive115'
 import type PlaylistItemVue from './item.vue'
-import type { MarkerItem, ThumbnailRequest } from '@/components/XPlayer/types'
 import type { useDataPlaylist } from '@/pages/video/data/useDataPlaylist'
 import { Button, scrollbar, StatusFeedback } from '@115master/ui'
 import { nextTick, useTemplateRef, watch } from 'vue'
@@ -90,29 +64,15 @@ import { I, Icon } from '@/icons'
 import { clsx } from '@/utils/clsx'
 import { errorFeedback } from '@/utils/errorFeedback'
 import PlaylistItem from './item.vue'
-import MarkerSection from './MarkerSection.vue'
 
 const props = defineProps<{
   playlist: ReturnType<typeof useDataPlaylist>
   pickCode?: string
-  markers?: MarkerItem[]
-  segmentOnlyMode?: boolean
-  thumbnailsReady?: boolean
-  onThumbnailRequest?: ThumbnailRequest
 }>()
 
 const emit = defineEmits<{
   play: [item: Share.Entity.FilesItem]
   close: []
-  markerSeek: [marker: MarkerItem]
-  markerMarkIn: []
-  markerMarkOut: []
-  markerSetStart: [id: string]
-  markerSetEnd: [id: string]
-  markerClearEnd: [id: string]
-  markerUpdate: [id: string, patch: { label?: string }]
-  markerRemove: [id: string]
-  markerToggleSegmentOnly: []
 }>()
 
 /** 样式常量定义 */
