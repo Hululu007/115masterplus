@@ -1,13 +1,117 @@
 {
-  "defaultPreset": "hevc-vt-balanced",
+  "defaultPreset": "hevc-nvenc-balanced",
+  "targetFormat": "MP4 + H.265 (HEVC 10-bit, hvc1) + AAC",
   "tempDir": "~/Library/Caches/dev-builds/video-compressor",
+  "filter": {
+    "minGbPerHour1080p": 3.5,
+    "minGbPerHour4k": 9.0,
+    "skipHevcBelowMbps1080p": 4,
+    "skipHevcBelowMbps4k": 12,
+    "alwaysEncodeCodecs": [
+      "mpeg2video",
+      "vc1",
+      "mpeg4",
+      "wmv1",
+      "wmv2",
+      "wmv3"
+    ]
+  },
   "validation": {
     "maxDurationDiffSec": 5,
-    "maxSizeRatio": 0.8
+    "maxSizeRatio": 0.75
   },
   "presets": {
+    "hevc-nvenc-balanced": {
+      "label": "RTX 4090 HEVC 10-bit 均衡（推荐）",
+      "platform": "nvidia-nvenc",
+      "concurrency": 2,
+      "container": "mp4",
+      "inputArgs": [
+        "-hwaccel", "cuda",
+        "-hwaccel_output_format", "cuda"
+      ],
+      "videoArgs": [
+        "-c:v", "hevc_nvenc",
+        "-profile:v", "main10",
+        "-pix_fmt", "p010le",
+        "-preset", "p6",
+        "-rc", "vbr",
+        "-cq", "22",
+        "-b:v", "0",
+        "-spatial-aq", "1",
+        "-temporal-aq", "1",
+        "-rc-lookahead", "32",
+        "-tag:v", "hvc1"
+      ],
+      "audioArgs": [
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-ac", "2"
+      ],
+      "muxArgs": ["-movflags", "+faststart"]
+    },
+    "hevc-nvenc-hq": {
+      "label": "RTX 4090 HEVC 10-bit 极致画质",
+      "platform": "nvidia-nvenc",
+      "concurrency": 2,
+      "container": "mp4",
+      "inputArgs": [
+        "-hwaccel", "cuda",
+        "-hwaccel_output_format", "cuda"
+      ],
+      "videoArgs": [
+        "-c:v", "hevc_nvenc",
+        "-profile:v", "main10",
+        "-pix_fmt", "p010le",
+        "-preset", "p7",
+        "-rc", "vbr",
+        "-cq", "20",
+        "-b:v", "0",
+        "-spatial-aq", "1",
+        "-temporal-aq", "1",
+        "-rc-lookahead", "32",
+        "-tag:v", "hvc1"
+      ],
+      "audioArgs": [
+        "-c:a", "aac",
+        "-b:a", "256k",
+        "-ac", "2"
+      ],
+      "muxArgs": ["-movflags", "+faststart"]
+    },
+    "hevc-nvenc-compact": {
+      "label": "RTX 4090 HEVC 10-bit 紧凑体积",
+      "platform": "nvidia-nvenc",
+      "concurrency": 2,
+      "container": "mp4",
+      "inputArgs": [
+        "-hwaccel", "cuda",
+        "-hwaccel_output_format", "cuda"
+      ],
+      "videoArgs": [
+        "-c:v", "hevc_nvenc",
+        "-profile:v", "main10",
+        "-pix_fmt", "p010le",
+        "-preset", "p6",
+        "-rc", "vbr",
+        "-cq", "25",
+        "-b:v", "0",
+        "-spatial-aq", "1",
+        "-temporal-aq", "1",
+        "-rc-lookahead", "32",
+        "-tag:v", "hvc1"
+      ],
+      "audioArgs": [
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-ac", "2"
+      ],
+      "muxArgs": ["-movflags", "+faststart"]
+    },
     "hevc-vt-balanced": {
-      "label": "HEVC 10-bit 均衡（推荐）",
+      "label": "Mac M4 HEVC 10-bit 均衡（静音挂机推荐）",
+      "platform": "macos-videotoolbox",
+      "concurrency": 1,
       "container": "mp4",
       "videoArgs": [
         "-c:v", "hevc_videotoolbox",
@@ -24,7 +128,9 @@
       "muxArgs": ["-movflags", "+faststart"]
     },
     "hevc-vt-hq": {
-      "label": "HEVC 10-bit 高画质",
+      "label": "Mac M4 HEVC 10-bit 高画质",
+      "platform": "macos-videotoolbox",
+      "concurrency": 1,
       "container": "mp4",
       "videoArgs": [
         "-c:v", "hevc_videotoolbox",
@@ -41,7 +147,9 @@
       "muxArgs": ["-movflags", "+faststart"]
     },
     "hevc-vt-compact": {
-      "label": "HEVC 10-bit 紧凑体积",
+      "label": "Mac M4 HEVC 10-bit 紧凑体积",
+      "platform": "macos-videotoolbox",
+      "concurrency": 1,
       "container": "mp4",
       "videoArgs": [
         "-c:v", "hevc_videotoolbox",
@@ -53,22 +161,6 @@
       "audioArgs": [
         "-c:a", "aac",
         "-b:a", "128k",
-        "-ac", "2"
-      ],
-      "muxArgs": ["-movflags", "+faststart"]
-    },
-    "av1-svt-archival": {
-      "label": "AV1 10-bit 极致压缩（CPU 较慢）",
-      "container": "mp4",
-      "videoArgs": [
-        "-c:v", "libsvtav1",
-        "-pix_fmt", "yuv420p10le",
-        "-crf", "30",
-        "-preset", "6"
-      ],
-      "audioArgs": [
-        "-c:a", "aac",
-        "-b:a", "160k",
         "-ac", "2"
       ],
       "muxArgs": ["-movflags", "+faststart"]

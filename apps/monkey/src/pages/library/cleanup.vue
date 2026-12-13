@@ -61,6 +61,8 @@
       :deleting-fid="deletingFid"
       @play-video="playVideo"
       @open-detail="openMediaDetail"
+      @edit-tags="handleEditVideoTags"
+      @rename-file="handleRenameVideo"
       @delete-item="executeSingleCleanup"
     />
 
@@ -70,6 +72,8 @@
       :active="activeTab === 'junk'"
       :deleting-fid="deletingFid"
       @play-video="playVideo"
+      @edit-tags="handleEditVideoTags"
+      @rename-file="handleRenameVideo"
       @delete-item="executeSingleCleanup"
     />
 
@@ -93,7 +97,7 @@
 </template>
 
 <script setup lang="ts">
-import type { SafeDeleteProgress } from '@/utils/mediaIndex'
+import type { LibraryFileItem, SafeDeleteProgress } from '@/utils/mediaIndex'
 import { format } from '@115master/utils'
 import { useEventListener, useTitle } from '@vueuse/core'
 import { computed, onActivated, onMounted, reactive, ref, shallowRef, watch } from 'vue'
@@ -106,6 +110,7 @@ import CleanupBatchActionBar from './components/cleanup/CleanupBatchActionBar.vu
 import CleanupDuplicatesTab from './components/cleanup/CleanupDuplicatesTab.vue'
 import CleanupJunkTab from './components/cleanup/CleanupJunkTab.vue'
 import CleanupOrganizeTab from './components/cleanup/CleanupOrganizeTab.vue'
+import { useLibraryFileActions } from './useLibraryFileActions'
 
 defineOptions({ name: 'LibraryCleanup' })
 
@@ -120,6 +125,7 @@ const router = useRouter()
 const store = useMediaLibraryStore()
 const dialog = useAppDialog()
 const toast = useToast()
+const fileActions = useLibraryFileActions()
 
 const dupTabRef = ref<InstanceType<typeof CleanupDuplicatesTab>>()
 const junkTabRef = ref<InstanceType<typeof CleanupJunkTab>>()
@@ -142,6 +148,53 @@ interface CleanupDeleteTarget {
   size: number
   isFolder?: boolean
   hasArchive?: boolean
+}
+
+interface CleanupVideoActionTarget {
+  fid: string
+  cid: string
+  pickCode: string
+  name: string
+  size: number
+  duration?: number
+  mtime?: number
+  sha1?: string
+}
+
+function resolveLibraryFile(target: CleanupVideoActionTarget): LibraryFileItem {
+  const indexed = store.videos.find(video => video.fid === target.fid)
+  if (indexed) {
+    return {
+      fid: indexed.fid,
+      cid: indexed.cid,
+      pickCode: indexed.pickCode,
+      sha1: indexed.sha1,
+      name: indexed.name,
+      size: indexed.size,
+      duration: indexed.duration,
+      mtime: indexed.mtime,
+      starred: indexed.starred,
+      labels: indexed.labels,
+    }
+  }
+  return {
+    fid: target.fid,
+    cid: target.cid,
+    pickCode: target.pickCode,
+    sha1: target.sha1 ?? '',
+    name: target.name,
+    size: target.size,
+    duration: target.duration ?? 0,
+    mtime: target.mtime ?? 0,
+  }
+}
+
+function handleEditVideoTags(target: CleanupVideoActionTarget) {
+  void fileActions.editTags(resolveLibraryFile(target))
+}
+
+function handleRenameVideo(target: CleanupVideoActionTarget) {
+  void fileActions.renameFile(resolveLibraryFile(target))
 }
 
 watch(() => route.query.tab, (tab) => {

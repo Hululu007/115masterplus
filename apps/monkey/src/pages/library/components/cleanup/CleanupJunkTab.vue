@@ -307,9 +307,9 @@
             @click="handleJunkCheckboxClick(item.fid, $event)"
           >
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span class="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-[#F4F4F5]" :title="item.name">
+            <span class="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-[#F4F4F5]" :title="item.isVideo ? (videoByFidMap.get(item.fid)?.name ?? item.name) : item.name">
               <Icon v-if="item.isFolder" :name="I.FOLDER_OPEN" class="text-warning shrink-0 text-sm" />
-              <span class="truncate">{{ item.name }}</span>
+              <span class="truncate">{{ item.isVideo ? (videoByFidMap.get(item.fid)?.name ?? item.name) : item.name }}</span>
               <span
                 v-if="item.hasArchive"
                 class="shrink-0 rounded-md border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
@@ -323,6 +323,19 @@
               <span v-if="!item.isFolder || (item.category === 'junkFolder' && item.size > 0)">{{ format.fileSize(item.size) }}</span>
               <span v-if="item.duration && item.duration > 0">{{ formatTime(item.duration) }}</span>
               <span v-if="item.mtime > 0">{{ format.dateTime(item.mtime) }}</span>
+              <template v-if="item.isVideo && videoByFidMap.get(item.fid)?.labels?.length">
+                <span
+                  v-for="label in videoByFidMap.get(item.fid)?.labels"
+                  :key="label.id"
+                  class="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#D4D4D8]"
+                >
+                  <span
+                    class="size-1.5 shrink-0 rounded-full"
+                    :style="{ backgroundColor: label.color || '#A1A1AA' }"
+                  />
+                  <span>{{ label.name }}</span>
+                </span>
+              </template>
             </div>
           </div>
         </label>
@@ -370,6 +383,28 @@
             <span>播放</span>
           </Button>
           <Button
+            v-if="item.isVideo"
+            size="xs"
+            variant="ghost"
+            class="rounded-full"
+            title="编辑 115 标签"
+            @click="emit('editTags', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
+          >
+            <Icon :name="I.TAG" class="text-xs" />
+            <span>标签</span>
+          </Button>
+          <Button
+            v-if="item.isVideo"
+            size="xs"
+            variant="ghost"
+            class="rounded-full"
+            title="重命名视频"
+            @click="emit('renameFile', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
+          >
+            <Icon :name="I.RENAME" class="text-xs" />
+            <span>改名</span>
+          </Button>
+          <Button
             v-if="item.category === 'junkFolder'"
             size="xs"
             variant="ghost"
@@ -395,7 +430,7 @@
             class="rounded-full text-[#F43F5E] hover:bg-[#F43F5E]/10"
             :disabled="deletingFid === item.fid"
             title="直接移入 115 回收站"
-            @click="emit('deleteItem', { fid: item.fid, cid: item.cid, name: item.name, size: item.size, isFolder: item.isFolder, hasArchive: item.hasArchive })"
+            @click="emit('deleteItem', { fid: item.fid, cid: item.cid, name: item.isVideo ? (videoByFidMap.get(item.fid)?.name ?? item.name) : item.name, size: item.size, isFolder: item.isFolder, hasArchive: item.hasArchive })"
           >
             <Icon :name="I.DELETE" class="text-xs" />
             <span>{{ deletingFid === item.fid ? '删除中...' : '删除' }}</span>
@@ -538,12 +573,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   playVideo: [pickCode: string]
+  editTags: [target: { fid: string, cid: string, pickCode: string, name: string, size: number, duration?: number, mtime?: number, sha1?: string }]
+  renameFile: [target: { fid: string, cid: string, pickCode: string, name: string, size: number, duration?: number, mtime?: number, sha1?: string }]
   deleteItem: [target: { fid: string, cid: string, name: string, size: number, isFolder?: boolean, hasArchive?: boolean }]
 }>()
 
 const store = useMediaLibraryStore()
 const toast = useToast()
 const folderPaths = useFolderPathLabels()
+const videoByFidMap = computed(() => new Map(store.videos.map(video => [video.fid, video])))
 
 const scanCategories = reactive({
   web: true,

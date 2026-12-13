@@ -83,7 +83,7 @@ async function resolveLocalMeta(opts?: LibraryMetaLoadOptions): Promise<UnifiedM
     }
   }
 
-  // 3. 院线影视按 mediaKey 或文件名解析键查询本地 cinemaCache
+  /** 3. 院线影视按 mediaKey 或文件名解析键查询本地 cinemaCache */
   const parsed = opts.fileName
     ? parseCinemaTitle(opts.fileName, opts.parentFolderName)
     : null

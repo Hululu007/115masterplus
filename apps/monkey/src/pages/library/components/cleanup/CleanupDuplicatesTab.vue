@@ -314,8 +314,8 @@
               >
               <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div class="flex min-w-0 items-center gap-2">
-                  <span class="truncate text-[13px] font-medium text-[#F4F4F5]" :title="candidate.name">
-                    {{ candidate.name }}
+                  <span class="truncate text-[13px] font-medium text-[#F4F4F5]" :title="videoByFidMap.get(candidate.fid)?.name ?? candidate.name">
+                    {{ videoByFidMap.get(candidate.fid)?.name ?? candidate.name }}
                   </span>
                   <span
                     v-if="candidate.recommendedKeep"
@@ -330,6 +330,19 @@
                   <span v-if="candidate.duration > 0">{{ formatTime(candidate.duration) }}</span>
                   <span v-if="candidate.mtime > 0">{{ format.dateTime(candidate.mtime) }}</span>
                   <span v-if="candidate.sha1" class="font-mono opacity-75">{{ candidate.sha1.slice(0, 10) }}</span>
+                  <template v-if="videoByFidMap.get(candidate.fid)?.labels?.length">
+                    <span
+                      v-for="label in videoByFidMap.get(candidate.fid)?.labels"
+                      :key="label.id"
+                      class="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#D4D4D8]"
+                    >
+                      <span
+                        class="size-1.5 shrink-0 rounded-full"
+                        :style="{ backgroundColor: label.color || '#A1A1AA' }"
+                      />
+                      <span>{{ label.name }}</span>
+                    </span>
+                  </template>
                 </div>
               </div>
             </label>
@@ -348,6 +361,26 @@
               <Button
                 size="xs"
                 variant="ghost"
+                class="rounded-full"
+                title="编辑 115 标签"
+                @click="emit('editTags', { fid: candidate.fid, cid: candidate.cid, pickCode: candidate.pickCode, name: videoByFidMap.get(candidate.fid)?.name ?? candidate.name, size: candidate.size, duration: candidate.duration, mtime: candidate.mtime, sha1: candidate.sha1 })"
+              >
+                <Icon :name="I.TAG" class="text-xs" />
+                <span>标签</span>
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                class="rounded-full"
+                title="重命名视频"
+                @click="emit('renameFile', { fid: candidate.fid, cid: candidate.cid, pickCode: candidate.pickCode, name: videoByFidMap.get(candidate.fid)?.name ?? candidate.name, size: candidate.size, duration: candidate.duration, mtime: candidate.mtime, sha1: candidate.sha1 })"
+              >
+                <Icon :name="I.RENAME" class="text-xs" />
+                <span>改名</span>
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
                 class="max-w-52 rounded-full sm:max-w-64"
                 :title="folderPaths.getTooltip(candidate.cid)"
                 @click="openNativeFolder(candidate.cid)"
@@ -361,7 +394,7 @@
                 class="rounded-full text-[#F43F5E] hover:bg-[#F43F5E]/10"
                 :disabled="deletingFid === candidate.fid"
                 title="直接移入 115 回收站"
-                @click="emit('deleteItem', { fid: candidate.fid, cid: candidate.cid, name: candidate.name, size: candidate.size })"
+                @click="emit('deleteItem', { fid: candidate.fid, cid: candidate.cid, name: videoByFidMap.get(candidate.fid)?.name ?? candidate.name, size: candidate.size })"
               >
                 <Icon :name="I.DELETE" class="text-xs" />
                 <span>{{ deletingFid === candidate.fid ? '删除中...' : '删除' }}</span>
@@ -487,6 +520,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   playVideo: [pickCode: string]
   openDetail: [mediaKey: string]
+  editTags: [target: { fid: string, cid: string, pickCode: string, name: string, size: number, duration?: number, mtime?: number, sha1?: string }]
+  renameFile: [target: { fid: string, cid: string, pickCode: string, name: string, size: number, duration?: number, mtime?: number, sha1?: string }]
   deleteItem: [target: { fid: string, cid: string, name: string, size: number }]
 }>()
 
@@ -561,13 +596,14 @@ interface ManualMultiPartListItem {
   fids: string[]
 }
 
+const videoByFidMap = computed(() => new Map(store.videos.map(video => [video.fid, video])))
+
 const manualMultiPartItems = computed<ManualMultiPartListItem[]>(() => {
   const entriesByKey = new Map(store.entries.map(entry => [entry.mediaKey, entry]))
-  const videosByFid = new Map(store.videos.map(video => [video.fid, video]))
 
   return Object.entries(store.manualMultiPartMap).map(([key, fids]) => {
     const entry = entriesByKey.get(key)
-    const firstFile = fids.map(fid => videosByFid.get(fid)).find(Boolean)
+    const firstFile = fids.map(fid => videoByFidMap.value.get(fid)).find(Boolean)
     return {
       key,
       mediaKey: entry?.mediaKey,
