@@ -22,6 +22,7 @@ class OfficialPage {
   private fileListMod: NewOfficialFileListMod | null = null
   private host: HTMLDivElement | null = null
   private observer: MutationObserver | null = null
+  private windowResizeDisposer: (() => void) | null = null
   private previewButton: HTMLButtonElement | null = null
   private previewIcon: HTMLElementTagNameMap['iconify-icon'] | null = null
   private previewDisposer: (() => void) | null = null
@@ -63,6 +64,8 @@ class OfficialPage {
 
     this.observer?.disconnect()
     this.observer = null
+    this.windowResizeDisposer?.()
+    this.windowResizeDisposer = null
     if (this.scheduledFrame !== null)
       cancelAnimationFrame(this.scheduledFrame)
     this.scheduledFrame = null
@@ -693,6 +696,9 @@ class OfficialPage {
       characterData: true,
       subtree: true,
     })
+    const onWindowResize = () => this.scheduleAttach()
+    window.addEventListener('resize', onWindowResize)
+    this.windowResizeDisposer = () => window.removeEventListener('resize', onWindowResize)
 
     this.logger.info('新版页面工具栏监听完成')
   }
@@ -987,12 +993,82 @@ class OfficialPage {
     this.scheduledFrame = requestAnimationFrame(() => {
       this.scheduledFrame = null
       this.attach()
+      this.resolveSelectionOverlap()
       const now = Date.now()
       if (now - this.lastTitleSyncAt >= 250) {
         this.lastTitleSyncAt = now
         this.syncTitle()
       }
     })
+  }
+
+  /** 查找 115 原生“已选中 N 项”操作条容器（选择文件后替换/覆盖新建工具栏）。 */
+  private findSelectionBar(): HTMLElement | null {
+    const label = Array.from(document.querySelectorAll<HTMLElement>('span, div, p'))
+      .find((node) => {
+        if (node.children.length > 0 || this.host?.contains(node))
+          return false
+        if (!/^已选中\s*\d+\s*项$/.test(node.textContent?.trim() ?? ''))
+          return false
+        const rect = node.getBoundingClientRect()
+        return rect.width > 0 && rect.height > 0
+      })
+    if (!label)
+      return null
+
+    /** 向上找到同时包含操作按钮（如“取消”）的横向容器。 */
+    let current: HTMLElement | null = label
+    for (let depth = 0; current && depth < 6; depth += 1) {
+      const buttons = current.querySelectorAll('button, [role="button"]')
+      if (buttons.length >= 3 && current.getBoundingClientRect().width > label.getBoundingClientRect().width * 3)
+        return current
+      current = current.parentElement
+    }
+    return null
+  }
+
+  /** 选择文件后原生操作条覆盖工具栏时，把插件工具组整体右移到操作条之后；放不下则改为浮动。 */
+  private resolveSelectionOverlap(): void {
+    const host = this.host
+    if (!host)
+      return
+
+    const placement = host.getAttribute('data-placement')
+    const bar = placement === 'floating' || placement === 'legacy-hidden' ? null : this.findSelectionBar()
+
+    if (!bar) {
+      if (host.style.transform)
+        host.style.transform = ''
+      if (host.dataset.selectionFloating) {
+        delete host.dataset.selectionFloating
+        this.scheduleAttach()
+      }
+      return
+    }
+
+    /** 先清除位移再测量，避免累加。 */
+    host.style.transform = ''
+    const hostRect = host.getBoundingClientRect()
+    const barRect = bar.getBoundingClientRect()
+    const overlaps = hostRect.width > 0
+      && hostRect.left < barRect.right
+      && hostRect.right > barRect.left
+      && hostRect.top < barRect.bottom
+      && hostRect.bottom > barRect.top
+    if (!overlaps)
+      return
+
+    const shift = Math.ceil(barRect.right + 8 - hostRect.left)
+    if (hostRect.right + shift <= window.innerWidth - 8) {
+      host.style.transform = `translateX(${shift}px)`
+      return
+    }
+
+    /** 右侧放不下：临时浮动到右下角，选择结束后由 attach 恢复到工具栏。 */
+    host.dataset.selectionFloating = '1'
+    host.setAttribute('data-placement', 'floating')
+    if (host.parentElement !== document.body)
+      document.body.append(host)
   }
 
   /** 浮动回退后低频复查工具栏，覆盖 115 首屏无后续 DOM 变化的情况。 */

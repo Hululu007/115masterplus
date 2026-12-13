@@ -167,7 +167,8 @@ export const zhCN = {
   // 顶栏（U3 LibraryHeader）
   'header.clearFilters': '清空条件',
   'header.searchActorsPlaceholder': '搜索演员...',
-  'header.searchLibraryPlaceholder': '搜番号、片名、演员；空格分隔多演员=合作...',
+  'header.searchLibraryPlaceholder': '番号 / 片名 / 演员 / 题材…',
+  'header.searchLibraryHint': '空格分隔多个词 = 同时满足（交集），如「三上 无码」「演员A 演员B」；演员名支持模糊匹配',
   'header.clearSearch': '清空搜索',
   'header.actorSuggestions': '演员联想（Tab 补全第一项）',
   'header.searchChipsLabel': '搜索条件（演员 = 绿色{collab}）',

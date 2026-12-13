@@ -169,7 +169,8 @@ export const zhTW: Record<I18nKey, string> = {
   // 頂欄
   'header.clearFilters': '清空條件',
   'header.searchActorsPlaceholder': '搜尋演員...',
-  'header.searchLibraryPlaceholder': '搜番號、片名、演員；空格分隔多演員=合作...',
+  'header.searchLibraryPlaceholder': '番號 / 片名 / 演員 / 題材…',
+  'header.searchLibraryHint': '空格分隔多個詞 = 同時滿足（交集），如「三上 無碼」「演員A 演員B」；演員名支援模糊比對',
   'header.clearSearch': '清空搜尋',
   'header.actorSuggestions': '演員聯想（Tab 補全第一項）',
   'header.searchChipsLabel': '搜尋條件（演員 = 綠色{collab}）',

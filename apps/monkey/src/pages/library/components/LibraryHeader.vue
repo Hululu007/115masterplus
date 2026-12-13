@@ -56,7 +56,7 @@
       <!-- 库内即时搜索 -->
       <label
         v-if="!isCleanup"
-        class="relative flex h-9 w-40 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B]/90 px-3 backdrop-blur-md transition-colors focus-within:border-[#B6F508]/50 sm:w-56"
+        class="relative flex h-9 w-40 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#18181B]/90 px-3 backdrop-blur-md transition-[width,colors] focus-within:w-64 focus-within:border-[#B6F508]/50 sm:w-56 sm:focus-within:w-80"
       >
         <Icon :name="I.SEARCH" class="shrink-0 text-base text-[#71717A]" />
         <input

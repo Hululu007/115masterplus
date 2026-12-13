@@ -1,4 +1,10 @@
 <template>
+  <p
+    v-if="store.filter.keyword.trim()"
+    class="text-base-content/45 mb-2 px-(--main-content-gutter) text-[11px] leading-4"
+  >
+    {{ t('header.searchLibraryHint') }}
+  </p>
   <div
     v-if="store.filter.actor && store.filter.view !== 'cinema'"
     class="flex w-full flex-col gap-5 px-(--main-content-gutter) lg:flex-row lg:items-start"
@@ -15,6 +21,7 @@
 import { useTitle } from '@vueuse/core'
 import { nextTick, onActivated, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
+import { t } from '@/i18n'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import ActorProfileRail from './components/ActorProfileRail.vue'
 import PosterGrid from './components/PosterGrid.vue'

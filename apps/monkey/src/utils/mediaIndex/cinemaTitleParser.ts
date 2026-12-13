@@ -1,3 +1,5 @@
+import { PROTECTED_FOLDER_NAMES } from './protectedFolders'
+
 export interface ParsedCinemaTitle {
   title: string
   year?: number
@@ -272,12 +274,19 @@ function stripCinemaFilenameToWorking(rawInput: string): StrippedCinemaState {
   return { working, bareStem, mediaType, season, episode, year }
 }
 
+/** 无实际片名信息的通用文件名（movie / 正片 / cd1 / 1080p / 纯数字等） */
+const GENERIC_STEM_RE = /^(?:movie|video|film|vid|clip|main|full|sample|disc\d*|disk\d*|cd\d+|dvd\d*|bd\d*|part\d+|pt\d+|正片|影片|电影|视频|高清|完整版|全集|\d{3,4}p|\d{1,4})$/i
+
+function isUselessCinemaStem(bareStem: string): boolean {
+  return !bareStem || GENERIC_STEM_RE.test(bareStem)
+}
+
 /**
  * 判断院线视频文件名是否缺少有效片名（仅含集数/纯数字），需要结合父目录名解析
  */
 export function needsCinemaFolderFallback(rawInput: string): boolean {
   const { bareStem } = stripCinemaFilenameToWorking(rawInput)
-  return !bareStem || /^\d{1,4}$/.test(bareStem)
+  return isUselessCinemaStem(bareStem)
 }
 
 /**
@@ -348,7 +357,8 @@ export function parseCinemaTitle(rawInput: string, fallbackFolderName?: string):
 
   const needsFolderFallback = Boolean(
     fallbackFolderName?.trim()
-    && (!bareStem || /^\d{1,4}$/.test(bareStem)),
+    && isUselessCinemaStem(bareStem)
+    && !PROTECTED_FOLDER_NAMES.has(fallbackFolderName.trim().toLowerCase()),
   )
 
   if (needsFolderFallback && fallbackFolderName) {

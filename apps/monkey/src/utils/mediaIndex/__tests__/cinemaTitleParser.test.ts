@@ -191,3 +191,15 @@ describe('cinemaTitleParser', () => {
     expect(isEpisodicSeriesFilename('SSIS-001.mp4')).toBe(false)
   })
 })
+
+describe('通用文件名回退父文件夹', () => {
+  it('movie / 正片 / cd1 回退到父文件夹名', () => {
+    expect(parseCinemaTitle('movie.mkv', '里斯本丸沉没 2024').title).toContain('里斯本丸沉没')
+    expect(parseCinemaTitle('正片.mp4', '里斯本丸沉没 2024').title).toContain('里斯本丸沉没')
+    expect(parseCinemaTitle('CD1.mkv', '流浪地球2 2023').title).toContain('流浪地球2')
+  })
+
+  it('受保护的通用目录不回退', () => {
+    expect(parseCinemaTitle('movie.mkv', '电影').title).not.toBe('电影')
+  })
+})

@@ -31,6 +31,16 @@ describe('多演员合作关键词匹配', () => {
     expect(m(entry(['三上悠亚']))).toBe(true)
   })
 
+  it('演员 + 题材/无码标记取交集', () => {
+    const m = createKeywordMatcher('三上 无码')
+    const uncensored = { ...entry(['三上悠亚']), uncensoredKind: 'native' } as unknown as LibraryEntry
+    const genre = { ...entry(['三上悠亚']), meta: { ...entry(['三上悠亚']).meta, genres: ['无码解放'] } } as unknown as LibraryEntry
+    expect(m(uncensored)).toBe(true)
+    expect(m(genre)).toBe(true)
+    expect(m(entry(['三上悠亚']))).toBe(false)
+    expect(m({ ...entry(['波多野结衣']), uncensoredKind: 'native' } as unknown as LibraryEntry)).toBe(false)
+  })
+
   it('整串短语命中保持兼容', () => {
     const m = createKeywordMatcher('hello world')
     expect(m(entry([], 'Hello World'))).toBe(true)

@@ -8,6 +8,7 @@ import { appLogger } from '@/utils/logger'
 import { GMRequest } from '@/utils/request/gmRequest'
 import { userSettings } from '@/utils/userSettings'
 import { buildCinemaSearchQueries, parseCinemaTitle } from './cinemaTitleParser'
+import { PROTECTED_FOLDER_NAMES } from './protectedFolders'
 
 const logger = appLogger.sub('CinemaScraper')
 const gm = new GMRequest()
@@ -599,7 +600,7 @@ async function scrapeFromDouban(params: {
 /**
  * 联网刮削院线影视元数据（优先 TMDB，未配置 Key 或 TMDB 异常/未命中时自动回退豆瓣）
  */
-export async function scrapeCinemaMetaDetailed(params: {
+async function scrapeCinemaMetaOnce(params: {
   mediaKey: string
   filename: string
   folderName?: string
@@ -675,6 +676,27 @@ export async function scrapeCinemaMetaDetailed(params: {
     const reason = error instanceof Error ? error.message : String(error ?? '网络异常')
     return { status: 'network_error', reason }
   }
+}
+
+/** 文件名刮削未命中时，用父文件夹名再试一次（跳过通用受保护目录与自定义关键词） */
+export async function scrapeCinemaMetaDetailed(params: {
+  mediaKey: string
+  filename: string
+  folderName?: string
+  customQuery?: string
+  kindHint?: 'movie' | 'tv'
+}): Promise<ScrapeResult> {
+  const first = await scrapeCinemaMetaOnce(params)
+  if (first.status !== 'not_found' || params.customQuery?.trim())
+    return first
+  const folder = params.folderName?.trim()
+  if (!folder || PROTECTED_FOLDER_NAMES.has(folder.toLowerCase()))
+    return first
+  const fromName = parseCinemaTitle(params.filename)
+  const fromFolder = parseCinemaTitle(folder)
+  if (!fromFolder.normalizedKey || fromFolder.normalizedKey === 'unknown' || fromFolder.normalizedKey === fromName.normalizedKey)
+    return first
+  return scrapeCinemaMetaOnce({ ...params, filename: folder, folderName: undefined })
 }
 
 /** 判断已缓存的院线元数据是否需要按 schemaVersion 补全增量字段 */
