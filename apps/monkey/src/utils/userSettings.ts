@@ -1,8 +1,11 @@
 import type { ShallowRef } from 'vue'
 import type { ThemeMode } from './theme'
+import type { AppLocale, LocaleSetting, ScrapeLanguageSetting } from '@/i18n/types'
 import { GM_getValue, GM_setValue } from '$'
 import { effectScope, shallowRef, watch } from 'vue'
 import { appLogger } from './logger'
+
+export type { AppLocale, LocaleSetting, ScrapeLanguageSetting }
 
 /** 原生 115 目录跳转目标版本 */
 export type NativeFolderTarget = 'new' | 'legacy'
@@ -76,6 +79,10 @@ export interface Settings {
   tmdbProxyUrl: string
   /** 主题模式：跟随系统 / 浅色 / 深色 */
   theme: ThemeMode
+  /** 界面语言：跟随系统 / 简体中文 / 繁體中文 / English / 日本語 */
+  language: LocaleSetting
+  /** 刮削元数据语言（默认简体中文，仅影响新刮削与手动重新刮削） */
+  scrapeLanguage: ScrapeLanguageSetting
 }
 
 export type UserSettingKey = keyof Settings
@@ -98,6 +105,8 @@ const DEFAULT_SETTINGS: Settings = {
   tmdbApiKey: '',
   tmdbProxyUrl: '',
   theme: 'system',
+  language: 'auto',
+  scrapeLanguage: 'zh-CN',
 }
 
 /** 监听任务接口 */

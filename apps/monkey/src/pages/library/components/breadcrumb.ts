@@ -1,4 +1,5 @@
 import type { AutoTagId, LibraryEntry, LibraryView, UncensoredKind } from '@/utils/mediaIndex'
+import { t } from '@/i18n'
 import { getAutoTagLabel } from '@/utils/mediaIndex/autoTags'
 
 /** 解析详情页面包屑末尾显示标题（院线影视/合集优先片名，避免显示 tmdb/douban 原始 ID） */
@@ -6,10 +7,10 @@ export function resolveDetailBreadcrumbLabel(
   entry?: Pick<LibraryEntry, 'kind' | 'externalId' | 'meta' | 'files'> | null,
 ): string {
   if (!entry)
-    return '作品详情'
+    return t('nav.detail')
   if (entry.kind === 'movie' || entry.kind === 'tv' || entry.kind === 'collection')
-    return entry.meta?.title || entry.files[0]?.name || '作品详情'
-  return entry.externalId || entry.meta?.title || entry.files[0]?.name || '作品详情'
+    return entry.meta?.title || entry.files[0]?.name || t('nav.detail')
+  return entry.externalId || entry.meta?.title || entry.files[0]?.name || t('nav.detail')
 }
 
 export type BreadcrumbScopeKey = 'view' | 'driveLabel' | 'autoTag' | 'actor' | 'genre' | 'director' | 'publisher' | 'uncensoredKind'
@@ -47,18 +48,30 @@ export interface LibraryBreadcrumbContext {
   count?: number
 }
 
-const VIEW_LABELS: Record<'cinema' | 'starred' | 'marked' | 'history', string> = {
-  cinema: '院线影视',
-  starred: '星标收藏',
-  marked: '有打点',
-  history: '观看历史',
+function getViewLabel(view: 'cinema' | 'starred' | 'marked' | 'history'): string {
+  switch (view) {
+    case 'cinema':
+      return t('nav.cinema')
+    case 'starred':
+      return t('nav.starred')
+    case 'marked':
+      return t('nav.marked')
+    case 'history':
+      return t('nav.history')
+  }
 }
 
-const UNCENSORED_LABELS: Record<UncensoredKind, string> = {
-  ltx: 'LTX',
-  lada: 'LADA',
-  native: '无码',
-  cracked: '破解',
+function getUncensoredLabel(kind: UncensoredKind): string {
+  switch (kind) {
+    case 'ltx':
+      return t('breadcrumb.uncensored.ltx')
+    case 'lada':
+      return t('breadcrumb.uncensored.lada')
+    case 'native':
+      return t('breadcrumb.uncensored.native')
+    case 'cracked':
+      return t('breadcrumb.uncensored.cracked')
+  }
 }
 
 /**
@@ -70,7 +83,7 @@ const UNCENSORED_LABELS: Record<UncensoredKind, string> = {
 export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryBreadcrumbItem[] {
   const root: LibraryBreadcrumbItem = {
     key: 'root',
-    label: '番号影视',
+    label: t('nav.allWorks'),
     current: false,
     target: { kind: 'root' },
   }
@@ -79,7 +92,7 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
     return [
       {
         key: 'actors',
-        label: '演员',
+        label: t('nav.actors'),
         count: ctx.count,
         current: true,
       },
@@ -91,7 +104,7 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
       root,
       {
         key: 'tags',
-        label: '标签管理',
+        label: t('nav.tagsManage'),
         count: ctx.count,
         current: true,
       },
@@ -103,7 +116,7 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
       root,
       {
         key: 'cleanup',
-        label: '去重与清理',
+        label: t('nav.cleanup'),
         count: ctx.count,
         current: true,
       },
@@ -115,14 +128,14 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
   const rootItem: LibraryBreadcrumbItem = isCinemaRoot
     ? {
         key: 'view:cinema',
-        label: VIEW_LABELS.cinema,
+        label: getViewLabel('cinema'),
         current: false,
         target: { kind: 'scope', keep: ['view'] },
       }
     : isActorsRoot
       ? {
           key: 'actors',
-          label: '演员',
+          label: t('nav.actors'),
           current: false,
           target: { kind: 'actors' },
         }
@@ -137,7 +150,7 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
       ? (ctx.sectionName || '自建栏目')
       : ctx.view.startsWith('playlist:')
         ? (ctx.playlistName ? `片单：${ctx.playlistName}` : '自定义片单')
-        : VIEW_LABELS[ctx.view as 'cinema' | 'starred' | 'marked' | 'history']
+        : getViewLabel(ctx.view as 'cinema' | 'starred' | 'marked' | 'history')
     items.push({
       key: `view:${ctx.view}`,
       label: viewLabel,
@@ -216,7 +229,7 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
 
   if (ctx.uncensoredKind) {
     kept.push('uncensoredKind')
-    const label = UNCENSORED_LABELS[ctx.uncensoredKind] ?? ctx.uncensoredKind
+    const label = getUncensoredLabel(ctx.uncensoredKind) ?? ctx.uncensoredKind
     items.push({
       key: `uncensoredKind:${ctx.uncensoredKind}`,
       label,
@@ -230,7 +243,7 @@ export function buildLibraryBreadcrumbs(ctx: LibraryBreadcrumbContext): LibraryB
     if (isCinemaRoot ? kept.length === 1 : kept.length === 0)
       rootItem.target = { kind: 'wall' }
 
-    const detailLabel = ctx.detailLabel || '作品详情'
+    const detailLabel = ctx.detailLabel || t('nav.detail')
     items.push({
       key: 'detail',
       label: detailLabel,

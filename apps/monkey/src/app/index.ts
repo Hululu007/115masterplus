@@ -2,6 +2,7 @@ import { scrollbar } from '@115master/ui'
 import { createApp, defineAsyncComponent } from 'vue'
 import { router } from '@/app/router'
 import logoSvgUrl from '@/assets/logo.svg?url'
+import { initI18n } from '@/i18n'
 import mainStyles from '@/styles/main.css?inline'
 import { initTheme, setThemeMode } from '@/utils/theme'
 import { userSettings } from '@/utils/userSettings'
@@ -27,6 +28,7 @@ export async function createMasterApp() {
   // 用持久化的主题模式驱动 theme.ts，再由 theme.ts 把 data-theme 写到 #my-app
   setThemeMode(userSettings.value.theme)
   initTheme()
+  initI18n()
   // 用户切换设置 → 同步到主题模块
   userSettings.watch('theme', (_, next) => setThemeMode(next))
   // theme.ts 内部解析后回填（system 模式下系统主题变化会改 resolvedTheme，不必同步到 userSettings）

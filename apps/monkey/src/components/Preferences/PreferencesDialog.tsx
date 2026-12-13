@@ -1,6 +1,7 @@
 import { Dialog, Drawer, NavigationStack } from '@115master/ui'
 import { useMediaQuery } from '@vueuse/core'
 import { defineComponent, ref } from 'vue'
+import { setLocaleSetting, t } from '@/i18n'
 import { setThemeMode, userResolvedTheme } from '@/utils/theme'
 import { userSettings } from '@/utils/userSettings'
 import PreferencesContent from './PreferencesContent'
@@ -23,6 +24,7 @@ export const PreferencesDialog = defineComponent({
   setup() {
     const desktop = useMediaQuery('(min-width: 640px)')
     setThemeMode(userSettings.value.theme)
+    setLocaleSetting(userSettings.value.language)
 
     function update(value: boolean) {
       open.value = value
@@ -30,11 +32,11 @@ export const PreferencesDialog = defineComponent({
 
     const navigation = () => (
       <NavigationStack
-        title="偏好设置"
+        title={t('pref.title')}
         pageKey="root"
         depth={0}
         canGoBack={false}
-        closeLabel="关闭偏好设置"
+        closeLabel={t('pref.closeLabel')}
         onDismiss={closePreferencesDialog}
       >
         <PreferencesContent onLoggedOut={closePreferencesDialog} />
@@ -45,7 +47,7 @@ export const PreferencesDialog = defineComponent({
       ? (
           <Dialog
             open={open.value}
-            label="偏好设置"
+            label={t('pref.title')}
             size="xl"
             class="preferences-solid-dialog"
             data-theme={userResolvedTheme.value}
@@ -57,7 +59,7 @@ export const PreferencesDialog = defineComponent({
       : (
           <Drawer
             open={open.value}
-            label="偏好设置"
+            label={t('pref.title')}
             placement="bottom"
             size="lg"
             class="preferences-solid-drawer"

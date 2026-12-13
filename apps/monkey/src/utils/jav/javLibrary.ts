@@ -1,5 +1,7 @@
 import type { JavInfo } from './jav'
+import type { AppLocale } from '@/i18n'
 import dayjs from 'dayjs'
+import { resolveScrapeLocale } from '@/i18n'
 import { cleanActorName } from '@/utils/actressNameMatcher'
 import { appLogger } from '@/utils/logger'
 import { isSameAvNumber, Jav, JAV_SOURCE, normalizeAvNumber } from './jav'
@@ -7,6 +9,16 @@ import { createJavLibraryWorkerRequest } from './javLibraryWorker'
 
 const logger = appLogger.sub('JavLibrary')
 const JAVLIBRARY_TOP_LEVEL_SITE = 'https://javlibrary.com'
+const JAVLIBRARY_LOCALE_CONFIG: Record<AppLocale, { baseUrl: string, acceptLanguage: string }> = {
+  'zh-CN': { baseUrl: 'https://www.javlibrary.com/cn/', acceptLanguage: 'zh-CN,zh;q=0.9' },
+  'zh-TW': { baseUrl: 'https://www.javlibrary.com/tw/', acceptLanguage: 'zh-TW,zh;q=0.9' },
+  'en': { baseUrl: 'https://www.javlibrary.com/en/', acceptLanguage: 'en-US,en;q=0.9' },
+  'ja': { baseUrl: 'https://www.javlibrary.com/ja/', acceptLanguage: 'ja-JP,ja;q=0.9' },
+}
+
+function resolveJavLibraryConfig(locale = resolveScrapeLocale()) {
+  return JAVLIBRARY_LOCALE_CONFIG[locale]
+}
 const GM_TRANSPORT_HEDGE_DELAY_MS = 1200
 const CLOUDFLARE_CHALLENGE_PATTERN
   = /cf-chl-widget|challenge-platform|正在进行安全验证|verify you are human|just a moment/i
@@ -143,6 +155,8 @@ export class JavLibrary extends Jav {
      */
     logger.info('开始请求 JavLibrary 番号资料', avNumber)
 
+    const { baseUrl } = resolveJavLibraryConfig()
+    this.baseUrl = baseUrl
     const expectedAvNumber = normalizeAvNumber(avNumber)
     const params = new URLSearchParams({ keyword: avNumber })
     this.searchUrl = new URL(`vl_searchbyid.php?${params}`, this.baseUrl).href
@@ -388,9 +402,10 @@ export class JavLibrary extends Jav {
         cookiePartition: JAVLIBRARY_TOP_LEVEL_SITE,
       })
 
+      const { acceptLanguage } = resolveJavLibraryConfig()
       const response = await this.request.get(requestUrl, {
         headers: {
-          'Accept-Language': 'zh-CN,zh;q=0.9',
+          'Accept-Language': acceptLanguage,
           'Referer': this.baseUrl,
         },
         cookie: 'over18=18',

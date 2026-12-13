@@ -4,21 +4,21 @@
     <!-- 网盘索引分组（增量同步 + 全量同步） -->
     <div class="flex flex-col gap-1">
       <div class="text-base-content/55 flex items-center justify-between px-1 text-[11px]">
-        <span>网盘索引</span>
+        <span>{{ t('sider.driveIndex') }}</span>
         <span v-if="store.indexing" class="text-primary tabular-nums">
-          同步 {{ store.indexProgress.fetched }}/{{ store.indexProgress.total || '...' }}
+          {{ t('sider.syncing', { fetched: store.indexProgress.fetched, total: store.indexProgress.total || '...' }) }}
         </span>
         <span v-else class="inline-flex items-center gap-1 tabular-nums">
           <span
             :title="store.hideAdVideos && store.adEntryCount > 0 ? `共索引 ${store.entries.length} 部，已隐藏 ${store.adEntryCount} 部疑似广告` : undefined"
           >
-            {{ store.totalVisibleEntryCount }} 部
+            {{ t('common.worksCount', { n: store.totalVisibleEntryCount }) }}
           </span>
           <Tooltip placement="right">
             <template #content>
               <div v-if="libraryDurationStats" class="flex w-72 flex-col gap-2 p-1 text-left text-xs leading-relaxed">
                 <div class="flex items-center justify-between gap-4 border-b border-white/10 pb-1.5 text-[13px] font-medium">
-                  <span>预估总时长</span>
+                  <span>{{ t('sider.durationTitle') }}</span>
                   <span class="tabular-nums">{{ libraryDurationStats.totalLabel }}</span>
                 </div>
                 <div
@@ -31,7 +31,7 @@
                 </div>
                 <div class="flex flex-col items-start gap-1 border-t border-white/10 pt-2 text-left">
                   <div class="flex items-baseline gap-2">
-                    <span class="text-[11px] opacity-65">片库称号</span>
+                    <span class="text-[11px] opacity-65">{{ t('sider.personaLabel') }}</span>
                     <span class="text-warning text-sm font-semibold tracking-wide">
                       {{ libraryDurationStats.persona.title }}
                     </span>
@@ -41,17 +41,17 @@
                   </p>
                 </div>
                 <p v-if="libraryDurationStats.missingCount > 0" class="border-t border-white/10 pt-1.5 text-left text-[11px] opacity-60">
-                  另有 {{ libraryDurationStats.missingCount }} 部未返回时长元数据
+                  {{ t('sider.durationMissing', { n: libraryDurationStats.missingCount }) }}
                 </p>
               </div>
               <div v-else class="p-1 text-xs">
-                预估总时长
+                {{ t('sider.durationTitle') }}
               </div>
             </template>
             <button
               type="button"
               class="text-base-content/45 hover:text-base-content inline-flex items-center justify-center rounded-full transition-colors"
-              aria-label="查看各分类预估总时长"
+              :aria-label="t('sider.durationAria')"
               @mouseenter="durationTooltipOpened = true"
               @focus="durationTooltipOpened = true"
             >
@@ -65,7 +65,7 @@
         <Tooltip placement="right">
           <template #content>
             <span class="block max-w-56 text-left leading-relaxed">
-              增量同步索引：仅拉取新入库的视频文件，速度快；不会删除已刮削的图文与封面。
+              {{ t('sider.syncIncrementalTip') }}
             </span>
           </template>
           <Button
@@ -81,14 +81,14 @@
               class="shrink-0"
               :class="store.indexing && store.indexProgress.mode === 'incremental' && 'animate-spin'"
             />
-            <span>增量同步</span>
+            <span>{{ t('sider.syncIncremental') }}</span>
           </Button>
         </Tooltip>
 
         <Tooltip placement="right">
           <template #content>
             <span class="block max-w-56 text-left leading-relaxed">
-              全量重建索引：重扫已配置目录视频清单，清理已删除文件并刷新老文件番号、标签与入库时间；不会删除已刮削的图文与封面。
+              {{ t('sider.syncFullTip') }}
             </span>
           </template>
           <Button
@@ -104,7 +104,7 @@
               class="shrink-0"
               :class="store.indexing && store.indexProgress.mode === 'full' && 'animate-spin'"
             />
-            <span>全量同步</span>
+            <span>{{ t('sider.syncFull') }}</span>
           </Button>
         </Tooltip>
       </div>
@@ -114,15 +114,15 @@
         size="xs"
         class="bg-base-content/4 hover:bg-base-content/8 h-7 w-full justify-between rounded-xl px-2.5 text-[11px] font-normal"
         :disabled="store.indexing"
-        title="选择索引与刮削根目录（支持多选，不选默认全盘）"
+        :title="t('sider.scanFoldersTip')"
         @click="store.configureIndexRootFolders()"
       >
         <span class="text-base-content/65 flex items-center gap-1.5">
           <Icon :name="I.FOLDER_OPEN_LIGHT" size="xs" class="shrink-0" />
-          <span>扫描目录</span>
+          <span>{{ t('sider.scanFolders') }}</span>
         </span>
         <span class="text-base-content/85 font-medium tabular-nums">
-          {{ store.indexRootFolders.length > 0 ? `${store.indexRootFolders.length} 个目录` : '全盘' }}
+          {{ store.indexRootFolders.length > 0 ? t('sider.folderCount', { n: store.indexRootFolders.length }) : t('sider.allDrive') }}
         </span>
       </Button>
 
@@ -133,7 +133,7 @@
         :class="isCleanupActive
           ? 'bg-[#18181B] font-semibold text-[#F4F4F5] hover:bg-[#18181B]'
           : 'bg-base-content/4 hover:bg-base-content/8 text-base-content/75'"
-        title="去重与清理（重复影片、垃圾/广告清理、文件整理说明）"
+        :title="t('nav.cleanupTitle')"
         @click="openCleanupPage"
       >
         <span class="flex items-center gap-1.5">
@@ -144,7 +144,7 @@
             class="shrink-0"
             :class="isCleanupActive ? 'text-[#B6F508]' : ''"
           />
-          <span>去重与清理</span>
+          <span>{{ t('nav.cleanup') }}</span>
         </span>
         <span
           v-if="duplicateGroupCount > 0"
@@ -160,14 +160,14 @@
     <div class="flex flex-col gap-1">
       <div
         class="text-base-content/60 flex items-center justify-between px-1 text-[11px]"
-        :title="`已刮削 ${store.scrapedCount} / ${store.totalVisibleEntryCount}，待刮削 ${store.bgScrapePendingCount}，负缓存跳过 ${store.missedScrapeCount}`"
+        :title="t('sider.scrapedTitle', { scraped: store.scrapedCount, total: store.totalVisibleEntryCount, pending: store.bgScrapePendingCount, missed: store.missedScrapeCount })"
       >
-        <span class="tabular-nums">已刮削 {{ store.scrapedCount }} / {{ store.totalVisibleEntryCount }}</span>
+        <span class="tabular-nums">{{ t('sider.scrapedSummary', { scraped: store.scrapedCount, total: store.totalVisibleEntryCount }) }}</span>
         <span v-if="store.bgScrapeState === 'circuit_open'" class="text-warning">
-          已熔断暂停
+          {{ t('sider.circuitOpen') }}
         </span>
         <span v-else-if="store.scrapingCount > 0" class="text-primary tabular-nums">
-          刮削中 {{ store.scrapingCount }}
+          {{ t('sider.scraping', { n: store.scrapingCount }) }}
         </span>
       </div>
 
@@ -179,7 +179,7 @@
           <Tooltip v-if="store.bgScrapeState === 'running'" placement="right">
             <template #content>
               <span class="block max-w-56 text-left leading-relaxed">
-                低速单并发后台刮削中（视口优先插队），点击暂停。
+                {{ t('sider.pauseScrapeTip') }}
               </span>
             </template>
             <Button
@@ -189,7 +189,7 @@
               @click="store.pauseBackgroundScrape()"
             >
               <Icon :name="I.PAUSE_LIGHT" size="xs" class="shrink-0" />
-              <span class="truncate tabular-nums">暂停刮削 (余 {{ store.bgScrapePendingCount }})</span>
+              <span class="truncate tabular-nums">{{ t('sider.pauseScrape', { n: store.bgScrapePendingCount }) }}</span>
             </Button>
           </Tooltip>
 
@@ -198,8 +198,8 @@
               <span class="block max-w-56 text-left leading-relaxed">
                 {{
                   store.bgScrapeReason
-                    ? `${store.bgScrapeReason}；点击继续刮削剩余未匹配作品。`
-                    : '后台刮削：低速补齐库中所有尚未匹配图文的视频（含老文件），自动跳过已匹配作品，不会删除已有图文。'
+                    ? `${store.bgScrapeReason}`
+                    : t('sider.bgScrapeTip')
                 }}
               </span>
             </template>
@@ -212,7 +212,7 @@
             >
               <Icon :name="I.PLAY_LIGHT" size="xs" class="shrink-0" />
               <span class="truncate tabular-nums">
-                {{ store.bgScrapeState === 'paused' || store.bgScrapeState === 'circuit_open' ? `继续刮削 (${store.bgScrapePendingCount})` : `后台刮削 (${store.bgScrapePendingCount})` }}
+                {{ store.bgScrapeState === 'paused' || store.bgScrapeState === 'circuit_open' ? t('sider.resumeScrape', { n: store.bgScrapePendingCount }) : t('sider.bgScrape', { n: store.bgScrapePendingCount }) }}
               </span>
             </Button>
           </Tooltip>
@@ -220,7 +220,7 @@
           <Tooltip v-if="store.missedScrapeCount > 0" placement="right">
             <template #content>
               <span class="block max-w-56 text-left leading-relaxed">
-                清除 {{ store.missedScrapeCount }} 条未命中负缓存并重新刮削（仅重跑未匹配作品，不影响已匹配图文）。
+                {{ t('sider.retryTip', { n: store.missedScrapeCount }) }}
               </span>
             </template>
             <Button
@@ -230,7 +230,7 @@
               :disabled="store.bgScrapeState === 'running'"
               @click="store.retryMissedScrapes()"
             >
-              重试({{ store.missedScrapeCount }})
+              {{ t('sider.retryShort', { n: store.missedScrapeCount }) }}
             </Button>
           </Tooltip>
         </template>
@@ -238,7 +238,7 @@
         <Tooltip v-else placement="right">
           <template #content>
             <span class="block max-w-56 text-left leading-relaxed">
-              清除 {{ store.missedScrapeCount }} 条未命中负缓存并重新刮削（仅重跑未匹配作品，不影响已匹配图文）。
+              {{ t('sider.retryTip', { n: store.missedScrapeCount }) }}
             </span>
           </template>
           <Button
@@ -248,7 +248,7 @@
             @click="store.retryMissedScrapes()"
           >
             <Icon :name="I.RESTART_LIGHT" size="xs" class="shrink-0" />
-            <span class="truncate tabular-nums">重试未命中 ({{ store.missedScrapeCount }})</span>
+            <span class="truncate tabular-nums">{{ t('sider.retryFull', { n: store.missedScrapeCount }) }}</span>
           </Button>
         </Tooltip>
       </div>
@@ -287,6 +287,7 @@ import { Button, Tooltip } from '@115master/ui'
 import { format } from '@115master/utils'
 import { computed, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { t } from '@/i18n'
 import { I, Icon } from '@/icons'
 import { useDriveSpaceInfoStore } from '@/store/driveSpaceInfo'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'

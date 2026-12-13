@@ -1,5 +1,6 @@
 import type { JavInfo } from './jav'
 import dayjs from 'dayjs'
+import { resolveScrapeLocale } from '@/i18n'
 import { cleanActorName } from '@/utils/actressNameMatcher'
 import { appLogger } from '@/utils/logger'
 import { GMRequest } from '@/utils/request/gmRequest'
@@ -104,11 +105,12 @@ export class AVEntertainments extends Jav {
   async getInfoByAvNumber(avNumber: string) {
     logger.info('开始请求 AVEntertainments 番号资料', avNumber)
 
-    this.searchUrl = `${this.baseUrl}/dvd/search?lang=2&cat=29&keyword=${encodeURIComponent(avNumber)}&searchby=keyword&page=1`
+    const langParam = resolveScrapeLocale() === 'en' ? '1' : '2'
+    this.searchUrl = `${this.baseUrl}/dvd/search?lang=${langParam}&cat=29&keyword=${encodeURIComponent(avNumber)}&searchby=keyword&page=1`
     const searchResp = await this.request.request(this.searchUrl, {
       method: 'GET',
       headers: {
-        Referer: `${this.baseUrl}/dvd/index?lang=2&cat=29`,
+        Referer: `${this.baseUrl}/dvd/index?lang=${langParam}&cat=29`,
       },
     })
 
@@ -166,7 +168,7 @@ export class AVEntertainments extends Jav {
   }
 
   parseAvNumber(_dom: Document): string | undefined {
-    const row = this.infoRows.get('商品番号')
+    const row = this.getInfoRow('商品番号', 'Item #', 'Item Number')
     const raw = row?.querySelector('.tag-title, .value')?.textContent?.trim()
     if (!raw)
       return undefined
@@ -222,7 +224,7 @@ export class AVEntertainments extends Jav {
   }
 
   parseActor(_dom: Document): JavInfo['actors'] {
-    const row = this.infoRows.get('主演女優')
+    const row = this.getInfoRow('主演女優', 'Starring')
     if (!row)
       return undefined
 
@@ -245,7 +247,7 @@ export class AVEntertainments extends Jav {
   }
 
   parseStudio(_dom: Document): JavInfo['studio'] {
-    const row = this.infoRows.get('スタジオ')
+    const row = this.getInfoRow('スタジオ', 'Studio')
     const links = row ? Array.from(row.querySelectorAll('.value a')) : []
     const studios = links
       .map(link => ({
@@ -257,7 +259,7 @@ export class AVEntertainments extends Jav {
   }
 
   parseSeries(_dom: Document): JavInfo['series'] {
-    const row = this.infoRows.get('シリーズ')
+    const row = this.getInfoRow('シリーズ', 'Series')
     const links = row ? Array.from(row.querySelectorAll('.value a')) : []
     const series = links
       .map(link => ({
@@ -269,7 +271,7 @@ export class AVEntertainments extends Jav {
   }
 
   parseCategory(_dom: Document): JavInfo['category'] {
-    const row = this.infoRows.get('カテゴリ')
+    const row = this.getInfoRow('カテゴリ', 'Category', 'Categories')
     if (!row)
       return undefined
 
@@ -292,7 +294,7 @@ export class AVEntertainments extends Jav {
   }
 
   parseDate(_dom: Document): number | undefined {
-    const row = this.infoRows.get('発売日')
+    const row = this.getInfoRow('発売日', 'Release Date')
     const raw = row?.querySelector('.value')?.textContent ?? ''
     const usMatch = raw.match(/(\d{2})\/(\d{2})\/(\d{4})/)
     if (usMatch) {
@@ -308,7 +310,7 @@ export class AVEntertainments extends Jav {
   }
 
   parseDuration(_dom: Document): number | undefined {
-    const row = this.infoRows.get('収録時間')
+    const row = this.getInfoRow('収録時間', 'Play Time', 'Runtime')
     const raw = row?.querySelector('.value')?.textContent ?? ''
     const match = raw.match(/(\d+)\s*(?:Min|分)/i)
     if (!match)
@@ -342,6 +344,15 @@ export class AVEntertainments extends Jav {
   }
 
   parseComments(): undefined {
+    return undefined
+  }
+
+  private getInfoRow(...keys: string[]): Element | undefined {
+    for (const key of keys) {
+      const hit = this.infoRows.get(key)
+      if (hit)
+        return hit
+    }
     return undefined
   }
 }

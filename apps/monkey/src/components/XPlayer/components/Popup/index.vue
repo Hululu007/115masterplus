@@ -58,6 +58,7 @@ const styles = clsx({
   popup:
     [
       'relative',
+      'z-40',
       'x-popup',
       'overflow-hidden',
     ],

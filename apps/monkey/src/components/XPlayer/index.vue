@@ -166,9 +166,9 @@ const styles = clsx({
   container: 'relative h-full w-full overflow-hidden',
   videoPlayer: 'relative z-0 flex h-full w-full items-center justify-center',
   error:
-    'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 transform',
+    'absolute top-1/2 left-1/2 z-30 -translate-x-1/2 -translate-y-1/2 transform',
   resumeContainer:
-    'ui-z-cover absolute inset-0 flex items-center justify-center bg-black/90',
+    'absolute inset-0 z-50 flex items-center justify-center bg-black/90',
   resumeButton: '',
 })
 

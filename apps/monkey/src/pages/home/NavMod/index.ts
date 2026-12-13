@@ -1,6 +1,8 @@
 import { MASTER_BASE_URL } from '@/constants'
+import { t } from '@/i18n'
 import { BaseMod } from '@/pages/home/BaseMod'
 import { SIDEBAR_LIBRARY_ICON_HOVER, SIDEBAR_LIBRARY_ICON_NORMAL } from '@/pages/official/icons'
+import { userSettings } from '@/utils/userSettings'
 
 const SIDEBAR_STYLE_ID = 'master-sidebar-library-style'
 
@@ -35,6 +37,7 @@ export default class NavMod extends BaseMod {
   private sidebarObserver: MutationObserver | null = null
   private sidebarFrame: number | null = null
   private sidebarLink: HTMLAnchorElement | null = null
+  private languageDisposer: (() => void) | null = null
 
   constructor() {
     super()
@@ -52,6 +55,8 @@ export default class NavMod extends BaseMod {
     this.sidebarFrame = null
     this.sidebarLink?.remove()
     this.sidebarLink = null
+    this.languageDisposer?.()
+    this.languageDisposer = null
   }
 
   /**
@@ -107,10 +112,20 @@ export default class NavMod extends BaseMod {
         link.className = 'master-sidebar-library'
         link.href = `${MASTER_BASE_URL}/#/library`
         link.target = '_self'
-        link.title = '打开 115Master 影视库'
-        link.setAttribute('aria-label', '打开 115Master 影视库')
-        link.innerHTML = `${SIDEBAR_LIBRARY_ICON_NORMAL}${SIDEBAR_LIBRARY_ICON_HOVER}<span>影视库</span>`
+        link.title = t('u1.openLibrary')
+        link.setAttribute('aria-label', t('u1.openLibrary'))
+        link.innerHTML = `${SIDEBAR_LIBRARY_ICON_NORMAL}${SIDEBAR_LIBRARY_ICON_HOVER}<span>${t('u1.library')}</span>`
         this.sidebarLink = link
+        this.languageDisposer?.()
+        this.languageDisposer = userSettings.watch('language', () => {
+          if (!this.sidebarLink)
+            return
+          this.sidebarLink.title = t('u1.openLibrary')
+          this.sidebarLink.setAttribute('aria-label', t('u1.openLibrary'))
+          const label = this.sidebarLink.querySelector('span')
+          if (label)
+            label.textContent = t('u1.library')
+        })
       }
       if (this.sidebarLink.parentElement !== side)
         side.append(this.sidebarLink)

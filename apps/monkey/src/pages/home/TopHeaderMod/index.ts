@@ -3,6 +3,7 @@ import { unsafeWindow } from '$'
 import { showPreferencesDialog } from '@/components/Preferences'
 import { registerSuperSearchShortcut, showSuperSearchDialog } from '@/components/SuperSearch'
 import { MASTER_BASE_URL } from '@/constants'
+import { t } from '@/i18n'
 import { I } from '@/icons'
 import { BaseMod } from '@/pages/home/BaseMod'
 import { appLogger } from '@/utils/logger'
@@ -196,7 +197,7 @@ export class TopHeaderMod extends BaseMod {
     const cluster = document.createElement('div')
     cluster.classList.add('master-topbar-cluster')
     cluster.setAttribute('role', 'group')
-    cluster.setAttribute('aria-label', '115Master 快捷控制')
+    cluster.setAttribute('aria-label', t('u1.clusterAria'))
     cluster.append(
       this.createSuperSearchButton(),
       this.createPreviewSwitchButton(),
@@ -244,22 +245,24 @@ export class TopHeaderMod extends BaseMod {
     button.innerHTML = `
       <iconify-icon class="preview-off" icon="${I.PREVIEW_OFF}" noobserver></iconify-icon>
       <iconify-icon class="preview-on" icon="${I.PREVIEW_ON}" noobserver></iconify-icon>
-      <span>截图</span>
+      <span>${t('u1.preview')}</span>
     `
 
     /** 1.2 集中同步可见状态和辅助属性。 */
     const syncState = (enabled = userSettings.value.enableFilelistPreview) => {
       button.classList.toggle('active', enabled)
       button.setAttribute('aria-pressed', String(enabled))
-      button.setAttribute(
-        'aria-label',
-        enabled ? '关闭文件预览' : '开启文件预览',
-      )
-      button.title = enabled ? '关闭文件预览' : '开启文件预览'
+      const text = enabled ? t('u1.previewOn') : t('u1.previewOff')
+      button.setAttribute('aria-label', text)
+      button.title = text
+      const label = button.querySelector('span')
+      if (label)
+        label.textContent = t('u1.preview')
     }
     syncState()
     this.settingDisposers.push(
       userSettings.watch('enableFilelistPreview', (_, enabled) => syncState(enabled)),
+      userSettings.watch('language', () => syncState()),
     )
 
     /** 1.3 点击后写入设置，并同步本 iframe 中的真实开关。 */
@@ -279,20 +282,22 @@ export class TopHeaderMod extends BaseMod {
     button.setAttribute('role', 'button')
     button.innerHTML = `
       <iconify-icon icon="${I.DOCUMENT}" noobserver></iconify-icon>
-      <span>介绍</span>
+      <span>${t('u1.avInfo')}</span>
     `
     const syncState = (enabled = userSettings.value.enableAvInfo) => {
       button.classList.toggle('active', enabled)
       button.setAttribute('aria-pressed', String(enabled))
-      button.setAttribute(
-        'aria-label',
-        enabled ? '关闭作品介绍' : '开启作品介绍',
-      )
-      button.title = enabled ? '关闭作品介绍' : '开启作品介绍'
+      const text = enabled ? t('u1.avInfoOn') : t('u1.avInfoOff')
+      button.setAttribute('aria-label', text)
+      button.title = text
+      const label = button.querySelector('span')
+      if (label)
+        label.textContent = t('u1.avInfo')
     }
     syncState()
     this.settingDisposers.push(
       userSettings.watch('enableAvInfo', (_, enabled) => syncState(enabled)),
+      userSettings.watch('language', () => syncState()),
     )
 
     button.onclick = () => {
@@ -309,20 +314,22 @@ export class TopHeaderMod extends BaseMod {
     button.setAttribute('role', 'button')
     button.innerHTML = `
       <iconify-icon icon="${I.ACCOUNT}" noobserver></iconify-icon>
-      <span>头像</span>
+      <span>${t('u1.actress')}</span>
     `
     const syncState = (enabled = userSettings.value.enableActressFaces) => {
       button.classList.toggle('active', enabled)
       button.setAttribute('aria-pressed', String(enabled))
-      button.setAttribute(
-        'aria-label',
-        enabled ? '关闭演员头像' : '开启演员头像',
-      )
-      button.title = enabled ? '关闭演员头像' : '开启演员头像'
+      const text = enabled ? t('u1.actressOn') : t('u1.actressOff')
+      button.setAttribute('aria-label', text)
+      button.title = text
+      const label = button.querySelector('span')
+      if (label)
+        label.textContent = t('u1.actress')
     }
     syncState()
     this.settingDisposers.push(
       userSettings.watch('enableActressFaces', (_, enabled) => syncState(enabled)),
+      userSettings.watch('language', () => syncState()),
     )
 
     button.onclick = () => {
@@ -337,12 +344,19 @@ export class TopHeaderMod extends BaseMod {
     button.classList.add('master-topbar-btn', 'master-control-btn', 'master-super-search-btn')
     button.href = 'javascript:void(0)'
     button.setAttribute('role', 'button')
-    button.title = '超级搜索 (Alt+K)'
-    button.setAttribute('aria-label', '超级搜索')
     button.innerHTML = `
       <iconify-icon icon="${I.SEARCH}" noobserver></iconify-icon>
-      <span>搜索</span>
+      <span>${t('u1.search')}</span>
     `
+    const syncText = () => {
+      button.title = t('header.superSearchTip')
+      button.setAttribute('aria-label', t('header.superSearch'))
+      const label = button.querySelector('span')
+      if (label)
+        label.textContent = t('u1.search')
+    }
+    syncText()
+    this.settingDisposers.push(userSettings.watch('language', syncText))
     button.onclick = () => {
       showSuperSearchDialog()
     }
@@ -355,12 +369,19 @@ export class TopHeaderMod extends BaseMod {
     button.classList.add('master-topbar-btn', 'master-control-btn', 'master-settings-btn')
     button.href = 'javascript:void(0)'
     button.setAttribute('role', 'button')
-    button.title = '偏好设置'
-    button.setAttribute('aria-label', '偏好设置')
     button.innerHTML = `
       <iconify-icon icon="${I.SETTINGS}" noobserver></iconify-icon>
-      <span>设置</span>
+      <span>${t('u1.settings')}</span>
     `
+    const syncText = () => {
+      button.title = t('pref.title')
+      button.setAttribute('aria-label', t('pref.title'))
+      const label = button.querySelector('span')
+      if (label)
+        label.textContent = t('u1.settings')
+    }
+    syncText()
+    this.settingDisposers.push(userSettings.watch('language', syncText))
     button.onclick = () => {
       showPreferencesDialog()
     }
@@ -373,12 +394,19 @@ export class TopHeaderMod extends BaseMod {
     button.classList.add('master-topbar-btn', 'master-control-btn', 'master-library-btn')
     button.href = `${MASTER_BASE_URL}/#/library`
     button.target = '_top'
-    button.title = '打开 115Master 影视库'
-    button.setAttribute('aria-label', '打开 115Master 影视库')
     button.innerHTML = `
       <iconify-icon icon="${I.LIBRARY}" noobserver></iconify-icon>
-      <span>影视库</span>
+      <span>${t('u1.library')}</span>
     `
+    const syncText = () => {
+      button.title = t('u1.openLibrary')
+      button.setAttribute('aria-label', t('u1.openLibrary'))
+      const label = button.querySelector('span')
+      if (label)
+        label.textContent = t('u1.library')
+    }
+    syncText()
+    this.settingDisposers.push(userSettings.watch('language', syncText))
     return button
   }
 

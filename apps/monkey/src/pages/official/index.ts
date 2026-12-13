@@ -3,6 +3,7 @@ import { GM_getValue, GM_setValue } from '$'
 import { showPreferencesDialog } from '@/components/Preferences'
 import { registerSuperSearchShortcut, showSuperSearchDialog } from '@/components/SuperSearch'
 import { MASTER_BASE_URL } from '@/constants'
+import { t } from '@/i18n'
 import { appLogger } from '@/utils/logger'
 import { userSettings } from '@/utils/userSettings'
 import { officialIcons, SIDEBAR_LIBRARY_ICON_HOVER, SIDEBAR_LIBRARY_ICON_NORMAL } from './icons'
@@ -580,15 +581,15 @@ class OfficialPage {
     launcher.className = 'menu-item launcher'
     launcher.setAttribute('role', 'menuitem')
     launcher.href = `${MASTER_BASE_URL}/#/library`
-    launcher.title = '打开 115Master 影视库'
-    launcher.ariaLabel = '打开 115Master 影视库'
+    launcher.title = t('u1.openLibrary')
+    launcher.ariaLabel = t('u1.openLibrary')
     launcher.target = '_self'
     launcher.setAttribute('data-115master-launcher-link', '')
     const launcherLeft = document.createElement('span')
     launcherLeft.className = 'menu-item-left'
     const launcherLabel = document.createElement('span')
     launcherLabel.className = 'label'
-    launcherLabel.textContent = '影视库'
+    launcherLabel.textContent = t('u1.library')
     launcherLeft.append(this.createIcon(officialIcons.rocket), launcherLabel)
     const launcherArrow = document.createElement('span')
     launcherArrow.className = 'menu-item-arrow'
@@ -601,14 +602,14 @@ class OfficialPage {
     settings.className = 'menu-item settings'
     settings.setAttribute('role', 'menuitem')
     settings.setAttribute('data-115master-settings-toggle', '')
-    settings.title = '偏好设置'
-    settings.setAttribute('aria-label', '偏好设置')
+    settings.title = t('pref.title')
+    settings.setAttribute('aria-label', t('pref.title'))
     const settingsLeft = document.createElement('span')
     settingsLeft.className = 'menu-item-left'
     const settingsIcon = this.createIcon(officialIcons.settings)
     const settingsLabel = document.createElement('span')
     settingsLabel.className = 'label'
-    settingsLabel.textContent = '偏好设置'
+    settingsLabel.textContent = t('pref.title')
     settingsLeft.append(settingsIcon, settingsLabel)
     const settingsArrow = document.createElement('span')
     settingsArrow.className = 'menu-item-arrow'
@@ -712,10 +713,10 @@ class OfficialPage {
     link.className = 'w-full h-16 flex flex-col items-center justify-center rounded-lg group flex-shrink-0 cursor-pointer relative text-[#6F8396] hover:bg-white hover:text-blue-600'
     link.href = `${MASTER_BASE_URL}/#/library`
     link.target = '_self'
-    link.title = '打开 115Master 影视库'
-    link.ariaLabel = '打开 115Master 影视库'
+    link.title = t('u1.openLibrary')
+    link.ariaLabel = t('u1.openLibrary')
     link.setAttribute('data-115master-sidebar-library', '')
-    link.innerHTML = `${SIDEBAR_LIBRARY_ICON_NORMAL}${SIDEBAR_LIBRARY_ICON_HOVER}<span class="leading-tight text-xs">影视库</span>`
+    link.innerHTML = `${SIDEBAR_LIBRARY_ICON_NORMAL}${SIDEBAR_LIBRARY_ICON_HOVER}<span class="leading-tight text-xs">${t('u1.library')}</span>`
     link.addEventListener('click', () => {
       this.dismissSidebarLibraryHint(true)
     })

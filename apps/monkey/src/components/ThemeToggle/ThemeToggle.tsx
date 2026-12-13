@@ -1,7 +1,9 @@
 import type { SlotsType } from 'vue'
+import type { I18nKey } from '@/i18n'
 import type { IconValue } from '@/icons'
 import type { ThemeMode } from '@/utils/theme'
 import { defineComponent, ref } from 'vue'
+import { t } from '@/i18n'
 import { I, Icon } from '@/icons'
 import { clsx } from '@/utils/clsx'
 import { setThemeMode } from '@/utils/theme'
@@ -9,15 +11,15 @@ import { userSettings } from '@/utils/userSettings'
 
 interface ThemeOption {
   value: ThemeMode
-  label: string
+  labelKey: I18nKey
   icon: IconValue
-  title: string
+  titleKey: I18nKey
 }
 
 const OPTIONS: ThemeOption[] = [
-  { value: 'system', label: '自动', icon: I.THEME_SYSTEM, title: '跟随系统' },
-  { value: 'light', label: '浅色', icon: I.THEME_LIGHT, title: '浅色' },
-  { value: 'dark', label: '深色', icon: I.THEME_DARK, title: '深色' },
+  { value: 'system', labelKey: 'theme.system', icon: I.THEME_SYSTEM, titleKey: 'theme.systemTitle' },
+  { value: 'light', labelKey: 'theme.light', icon: I.THEME_LIGHT, titleKey: 'theme.light' },
+  { value: 'dark', labelKey: 'theme.dark', icon: I.THEME_DARK, titleKey: 'theme.dark' },
 ]
 
 /** 共享单例 ref：DesktopSider 与 MobileSider 都会挂载 ThemeToggle，需保持高亮同步 */
@@ -43,7 +45,7 @@ const ThemeToggle = defineComponent({
           ],
         }).root}
         role="radiogroup"
-        aria-label="主题"
+        aria-label={t('theme.ariaLabel')}
       >
         {OPTIONS.map((opt) => {
           const active = currentMode.value === opt.value
@@ -53,7 +55,7 @@ const ThemeToggle = defineComponent({
               type="button"
               role="radio"
               aria-checked={active}
-              title={opt.title}
+              title={t(opt.titleKey)}
               class={clsx({
                 btn: [
                   'flex-1 cursor-pointer rounded-lg px-2 py-1.5',
@@ -67,7 +69,7 @@ const ThemeToggle = defineComponent({
               onClick={() => pickMode(opt.value)}
             >
               <Icon name={opt.icon} filled={active} class="text-base" />
-              <span>{opt.label}</span>
+              <span>{t(opt.labelKey)}</span>
             </button>
           )
         })}

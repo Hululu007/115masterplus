@@ -47,7 +47,7 @@
           class="btn btn-ghost btn-xs shrink-0 rounded-lg text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#F4F4F5]"
           @click="clearAllFilters"
         >
-          清空条件
+          {{ t('header.clearFilters') }}
         </button>
       </div>
     </HeaderStart>
@@ -63,7 +63,7 @@
           v-model="store.filter.keyword"
           type="text"
           class="min-w-0 grow bg-transparent text-xs text-[#F4F4F5] outline-none placeholder:text-[#71717A]"
-          :placeholder="isActors ? '搜索演员...' : '搜番号、片名、演员；空格分隔多演员=合作...'"
+          :placeholder="isActors ? t('header.searchActorsPlaceholder') : t('header.searchLibraryPlaceholder')"
           @input="handleKeywordInput"
           @focus="searchFocused = true"
           @blur="searchFocused = false"
@@ -73,7 +73,7 @@
           v-if="store.filter.keyword"
           type="button"
           class="shrink-0 text-[#71717A] hover:text-[#F4F4F5]"
-          aria-label="清空搜索"
+          :aria-label="t('header.clearSearch')"
           @click="store.filter.keyword = ''"
         >
           <Icon :name="I.CLOSE" class="text-sm" />
@@ -85,7 +85,7 @@
           @mousedown.prevent
         >
           <div v-if="actorSuggestions.length > 0" class="flex flex-col gap-1">
-            <span class="text-[10px] text-[#71717A]">演员联想（Tab 补全第一项）</span>
+            <span class="text-[10px] text-[#71717A]">{{ t('header.actorSuggestions') }}</span>
             <button
               v-for="item in actorSuggestions"
               :key="item.key"
@@ -94,12 +94,12 @@
               @click="applyActorSuggestion(item.name)"
             >
               <span class="truncate">{{ item.name }}</span>
-              <span class="shrink-0 text-[10px] text-[#71717A] tabular-nums">{{ item.count }} 部</span>
+              <span class="shrink-0 text-[10px] text-[#71717A] tabular-nums">{{ t('common.worksCount', { n: item.count }) }}</span>
             </button>
           </div>
           <div v-if="keywordChips.length >= 2" class="flex flex-col gap-1.5">
             <span class="text-[10px] text-[#71717A]">
-              搜索条件（演员 = 绿色{{ collabActorNames.length >= 2 ? `，合作 ${store.filteredEntries.length} 部` : '' }}）
+              {{ t('header.searchChipsLabel', { collab: collabActorNames.length >= 2 ? t('header.collabCount', { n: store.filteredEntries.length }) : '' }) }}
             </span>
             <div class="flex flex-wrap gap-1.5">
               <span
@@ -107,13 +107,13 @@
                 :key="`${chip.index}-${chip.token}`"
                 class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
                 :class="chip.actorName ? 'bg-[#B6F508]/15 text-[#B6F508]' : 'bg-white/[0.08] text-[#D4D4D8]'"
-                :title="chip.actorName ? `演员「${chip.actorName}」` : '关键词'"
+                :title="chip.actorName || chip.token"
               >
                 {{ chip.actorName || chip.token }}
                 <button
                   type="button"
                   class="text-current opacity-60 hover:opacity-100"
-                  :aria-label="`移除条件 ${chip.token}`"
+                  :aria-label="t('common.remove', { name: chip.token })"
                   @click="removeKeywordToken(chip.index)"
                 >
                   <Icon :name="I.CLOSE" class="text-[10px]" />
@@ -126,33 +126,33 @@
               class="self-start rounded-lg bg-[#B6F508]/15 px-2 py-1 text-[11px] text-[#B6F508] transition-colors hover:bg-[#B6F508]/25"
               @click="saveCollabPlaylist"
             >
-              存为合作片单
+              {{ t('header.saveCollabPlaylist') }}
             </button>
           </div>
         </div>
       </label>
 
       <!-- 超级搜索 -->
-      <Tooltip content="超级搜索 (Alt+K)">
+      <Tooltip :content="t('header.superSearchTip')">
         <Button
           variant="glass-floating"
           size="sm"
           class="gap-1.5 rounded-lg border-white/[0.08] bg-[#18181B]/90 px-3 text-xs text-[#F4F4F5] hover:bg-[#27272A]"
-          aria-label="超级搜索"
+          :aria-label="t('header.superSearch')"
           @click="openSuperSearch"
         >
           <Icon :name="I.SEARCH" class="text-sm" />
-          <span class="hidden sm:inline">超级搜索</span>
+          <span class="hidden sm:inline">{{ t('header.superSearch') }}</span>
         </Button>
       </Tooltip>
 
       <!-- 展开多维筛选 -->
-      <Tooltip v-if="!isCleanup" content="多维筛选">
+      <Tooltip v-if="!isCleanup" :content="t('header.filters')">
         <Button
           variant="glass-floating"
           shape="circle"
           size="sm"
-          aria-label="多维筛选"
+          :aria-label="t('header.filters')"
           :class="!isActors && (showFilters || subFilterCount > 0) ? 'bg-[#B6F508]/10 text-[#B6F508] ring-1 ring-[#B6F508]/50' : ''"
           @click="$emit('toggleFilters')"
         >
@@ -166,7 +166,7 @@
           variant="glass-floating"
           shape="circle"
           size="sm"
-          aria-label="隐藏疑似广告视频"
+          :aria-label="t('header.hideAds')"
           :aria-pressed="store.hideAdVideos"
           :class="store.hideAdVideos ? 'bg-[#B6F508]/10 text-[#B6F508] ring-1 ring-[#B6F508]/50' : ''"
           @click="store.hideAdVideos = !store.hideAdVideos"
@@ -182,44 +182,44 @@
       >
         <select
           v-model="store.filter.sortBy"
-          aria-label="排序方式"
+          :aria-label="t('header.sortAria')"
           class="text-base-content cursor-pointer bg-transparent px-1 text-xs outline-none"
         >
           <option
             v-if="store.filter.view === 'history' || store.filter.sortBy === 'watchedAt'"
             value="watchedAt"
           >
-            最近观看
+            {{ t('header.sort.watchedAt') }}
           </option>
           <option
             v-if="activePlaylist || store.filter.sortBy === 'playlistOrder'"
             value="playlistOrder"
           >
-            片单顺序
+            {{ t('header.sort.playlistOrder') }}
           </option>
           <option value="mtime">
-            最近入库
+            {{ t('header.sort.mtime') }}
           </option>
           <option value="releaseDate">
-            发行日期
+            {{ t('header.sort.releaseDate') }}
           </option>
           <option value="rating">
-            评分
+            {{ t('header.sort.rating') }}
           </option>
           <option value="duration">
-            片长
+            {{ t('header.sort.duration') }}
           </option>
           <option value="size">
-            文件大小
+            {{ t('header.sort.size') }}
           </option>
           <option value="title">
-            番号 / 名称
+            {{ t('header.sort.title') }}
           </option>
         </select>
         <button
           type="button"
           class="btn btn-ghost btn-xs btn-circle"
-          :title="store.filter.sortAsc ? '升序' : '降序'"
+          :title="store.filter.sortAsc ? t('common.asc') : t('common.desc')"
           @click="store.filter.sortAsc = !store.filter.sortAsc"
         >
           <Icon :name="store.filter.sortAsc ? I.ARROW_UP : I.ARROW_DOWN" class="text-sm" />
@@ -230,11 +230,11 @@
       <div
         v-if="!isActors && !isCleanup && !isDetail"
         class="ui-glass-floating hidden h-9 items-center rounded-full px-2 md:inline-flex"
-        title="海报墙每页显示数量"
+        :title="t('header.pageSizeTitle')"
       >
         <select
           :value="store.wallPageSize"
-          aria-label="每页显示数量"
+          :aria-label="t('header.pageSizeAria')"
           class="text-base-content cursor-pointer bg-transparent px-1 text-xs outline-none"
           @change="handleWallPageSizeChange"
         >
@@ -243,7 +243,7 @@
             :key="size"
             :value="size"
           >
-            {{ size }} / 页
+            {{ t('common.perPage', { n: size }) }}
           </option>
         </select>
       </div>
@@ -251,7 +251,7 @@
       <!-- 横版 / 竖版比例 -->
       <Tooltip
         v-if="!isActors && !isCleanup"
-        :content="store.aspectMode === 'landscape' ? '切换竖版海报' : '切换横版封面'"
+        :content="store.aspectMode === 'landscape' ? t('header.toPortrait') : t('header.toLandscape')"
       >
         <Button
           variant="glass-floating"
@@ -351,6 +351,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
 import { useSuperSearchDialog } from '@/components/SuperSearch'
+import { t } from '@/i18n'
 import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'

@@ -1,7 +1,7 @@
 import type { PropType } from 'vue'
 import type { IconValue } from '@/icons'
 import type { VideoCoverCacheStats } from '@/utils/cache/videoCoverCache'
-import type { IndexRootCategory, PlayerOpenMode } from '@/utils/userSettings'
+import type { IndexRootCategory, LocaleSetting, PlayerOpenMode, ScrapeLanguageSetting } from '@/utils/userSettings'
 import { GM_info } from '$'
 import { format } from '@115master/utils'
 import { defineComponent, onMounted, ref, shallowRef, watch } from 'vue'
@@ -9,6 +9,7 @@ import PKG from '@/../package.json'
 import { openIndexFolderPicker } from '@/components/IndexFolderPicker'
 import ThemeToggle from '@/components/ThemeToggle'
 import { useDriveListMode } from '@/hooks/useDriveListMode'
+import { SUPPORTED_LOCALES, t } from '@/i18n'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import {
@@ -180,6 +181,8 @@ const PreferencesContent = defineComponent({
     const nativeFolderTarget = useUserSetting('nativeFolderTarget')
     const indexRootFolders = useUserSetting('indexRootFolders')
     const enableCinemaLibrary = useUserSetting('enableCinemaLibrary')
+    const language = useUserSetting('language')
+    const scrapeLanguage = useUserSetting('scrapeLanguage')
     const backupBusy = shallowRef(false)
     const exportIncludeCustomMedia = shallowRef(true)
     const exportIncludePosterThumbs = shallowRef(false)
@@ -209,25 +212,25 @@ const PreferencesContent = defineComponent({
     const handleClearVideoCoverHistory = async () => {
       if (coverClearing.value || backupBusy.value)
         return
-      const confirmed = window.confirm(
-        '确认清空全部本地视频分段截图历史缓存吗？\n\n清空后将立即释放浏览器数据库空间，后续浏览视频时会按 480px 新规格按需重新生成（不影响刮削封面与播放打点）。',
-      )
+      const confirmed = window.confirm(t('pref.coverCacheConfirm'))
       if (!confirmed)
         return
 
       coverClearing.value = true
-      coverStatusText.value = '正在清空分段截图缓存…'
+      coverStatusText.value = t('pref.coverCacheClearing')
       try {
         const stats = await clearVideoCoverHistory()
         coverStats.value = { count: 0, totalBytes: 0 }
         const msg = stats.count > 0
-          ? `已清空分段截图历史 ${stats.count} 张（约释放 ${format.fileSize(stats.totalBytes)}）`
-          : '分段截图历史缓存已清空'
+          ? t('pref.coverCacheClearedCount', { count: stats.count, size: format.fileSize(stats.totalBytes) })
+          : t('pref.coverCacheCleared')
         coverStatusText.value = msg
         backupStatus.value = { kind: 'success', text: msg }
       }
       catch (error) {
-        const errText = `清空分段截图历史失败：${error instanceof Error ? error.message : '未知错误'}`
+        const errText = t('pref.coverCacheFail', {
+          error: error instanceof Error ? error.message : t('pref.backup.unknownError'),
+        })
         coverStatusText.value = errText
         backupStatus.value = { kind: 'error', text: errText }
       }
@@ -248,10 +251,10 @@ const PreferencesContent = defineComponent({
     const handlePickCategoryFolders = async (category: IndexRootCategory) => {
       const current = getIndexFoldersByCategory(indexRootFolders.value, category)
       const picked = await openIndexFolderPicker({
-        title: category === 'cinema' ? '选择院线影视目录（可多选）' : '选择 AV / 番号影视目录（可多选）',
+        title: category === 'cinema' ? t('pref.folders.cinemaPickTitle') : t('pref.folders.javPickTitle'),
         description: category === 'cinema'
-          ? '选中的目录将归类为「院线影视」，内置电影与剧集自动刮削。'
-          : '选中的目录将作为「番号影视」AV 扫描范围；不选时默认扫描全盘。',
+          ? t('pref.folders.cinemaPickDesc')
+          : t('pref.folders.javPickDesc'),
         initialFolders: current,
         fixedCategory: category,
       })
@@ -276,7 +279,7 @@ const PreferencesContent = defineComponent({
       if (backupBusy.value)
         return
       backupBusy.value = true
-      backupStatus.value = { kind: 'info', text: '正在准备导出数据…' }
+      backupStatus.value = { kind: 'info', text: t('pref.backup.preparing') }
       try {
         const { blob, filename, sizeBytes, stats } = await exportCacheArchive({
           includeCustomMedia: exportIncludeCustomMedia.value,
@@ -316,7 +319,7 @@ const PreferencesContent = defineComponent({
         return
 
       backupBusy.value = true
-      backupStatus.value = { kind: 'info', text: '正在解析备份文件…' }
+      backupStatus.value = { kind: 'info', text: t('pref.backup.parsing') }
       try {
         const inspected = await inspectBackupFile(file)
         const preview = inspected.stats
@@ -365,14 +368,12 @@ const PreferencesContent = defineComponent({
     const handlePruneOrphanCache = async () => {
       if (backupBusy.value)
         return
-      const confirmed = window.confirm(
-        '将根据当前本地视频索引，清理已删除影片残留的孤立刮削元数据与缩略图缓存（不会影响现有网盘影片）。是否继续？',
-      )
+      const confirmed = window.confirm(t('pref.backup.pruneConfirm'))
       if (!confirmed)
         return
 
       backupBusy.value = true
-      backupStatus.value = { kind: 'info', text: '正在扫描孤立刮削缓存…' }
+      backupStatus.value = { kind: 'info', text: t('pref.backup.scanningOrphan') }
       try {
         const result = await pruneOrphanScrapeCache((text) => {
           backupStatus.value = { kind: 'info', text }
@@ -392,7 +393,7 @@ const PreferencesContent = defineComponent({
         else {
           backupStatus.value = {
             kind: 'info',
-            text: '未发现孤立缓存，无需清理',
+            text: t('pref.backup.noOrphan'),
           }
         }
       }
@@ -452,59 +453,78 @@ const PreferencesContent = defineComponent({
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start">
         {/* 左栏：账号 · 显示与列表 · 功能增强 */}
         <div class="flex min-w-0 flex-col gap-4">
-          <Card title="账号" icon={I.ACCOUNT}>
+          <Card title={t('pref.card.account')} icon={I.ACCOUNT}>
             <AccountPreferences onLoggedOut={() => emit('loggedOut')} />
           </Card>
 
-          <Card title="显示与列表" hint="主题外观、资料卡密度与文件列表行为" icon={I.GRID}>
+          <Card title={t('pref.card.display')} hint={t('pref.card.displayHint')} icon={I.GRID}>
             <div class="flex flex-col gap-3">
               <ThemeToggle />
 
+              <label class="pref-divider flex items-center justify-between gap-3 border-t pt-3" for="app-language-select">
+                <div class="flex min-w-0 flex-col">
+                  <span class="text-base-content text-xs font-medium">{t('lang.label')}</span>
+                  <span class="pref-text-subtle text-[11px] leading-4">{t('lang.hint')}</span>
+                </div>
+                <select
+                  id="app-language-select"
+                  aria-label={t('lang.label')}
+                  class="select select-bordered select-xs pref-input-2 w-32 shrink-0 rounded-lg"
+                  value={language.value}
+                  onChange={event => language.value = (event.target as HTMLSelectElement).value as LocaleSetting}
+                >
+                  <option value="auto">{t('lang.auto')}</option>
+                  {SUPPORTED_LOCALES.map(item => (
+                    <option key={item.code} value={item.code}>{item.nativeLabel}</option>
+                  ))}
+                </select>
+              </label>
+
               <div class="pref-divider border-t pt-3">
                 <div class="grid grid-cols-2 gap-2">
-                  {layoutOption(false, '宽大布局', '大封面与完整资料')}
-                  {layoutOption(true, '紧凑布局', '小封面一屏更多')}
+                  {layoutOption(false, t('pref.layout.wide'), t('pref.layout.wideDesc'))}
+                  {layoutOption(true, t('pref.layout.compact'), t('pref.layout.compactDesc'))}
                 </div>
               </div>
 
               <div class="pref-divider grid grid-cols-2 gap-2.5 border-t pt-3">
                 <label class="flex flex-col gap-1" for="drive-list-load-mode">
-                  <span class="pref-text-muted text-xs font-medium">列表加载方式</span>
+                  <span class="pref-text-muted text-xs font-medium">{t('pref.listMode')}</span>
                   <select
                     id="drive-list-load-mode"
-                    aria-label="文件列表加载方式"
+                    aria-label={t('pref.listModeAria')}
                     class="select select-bordered select-xs pref-input-2 w-full rounded-lg"
                     value={mode.value}
                     onChange={event => mode.value = (event.target as HTMLSelectElement).value as typeof mode.value}
                   >
-                    <option value="pagination">分页加载</option>
-                    <option value="infinite">滚动无限加载</option>
+                    <option value="pagination">{t('pref.listMode.pagination')}</option>
+                    <option value="infinite">{t('pref.listMode.infinite')}</option>
                   </select>
                 </label>
 
                 <label class="flex flex-col gap-1" for="native-folder-target">
-                  <span class="pref-text-muted text-xs font-medium">默认 115 界面版本</span>
+                  <span class="pref-text-muted text-xs font-medium">{t('pref.nativeVersion')}</span>
                   <select
                     id="native-folder-target"
-                    aria-label="默认 115 界面版本"
+                    aria-label={t('pref.nativeVersion')}
                     class="select select-bordered select-xs pref-input-2 w-full rounded-lg"
                     value={nativeFolderTarget.value}
                     onChange={event => nativeFolderTarget.value = (event.target as HTMLSelectElement).value as typeof nativeFolderTarget.value}
                   >
-                    <option value="new">新版 UI（默认）</option>
-                    <option value="legacy">旧版 UI</option>
+                    <option value="new">{t('pref.nativeVersion.new')}</option>
+                    <option value="legacy">{t('pref.nativeVersion.legacy')}</option>
                   </select>
                 </label>
               </div>
             </div>
           </Card>
 
-          <Card title="功能增强" hint="各功能可单独开关，立即生效" icon={I.EXTENSION}>
+          <Card title={t('pref.card.features')} hint={t('pref.card.featuresHint')} icon={I.EXTENSION}>
             <div class="-mx-1 flex flex-col divide-y divide-[var(--pref-border-subtle)]">
               <SettingToggle
                 icon={I.FILE_VIDEO}
-                label="视频分段截图"
-                description="在详情页与 115 原生文件列表生成时间轴分段截图；关闭后同步停用"
+                label={t('pref.preview')}
+                description={t('pref.previewDesc')}
                 modelValue={enableFilelistPreview.value}
                 onUpdate:modelValue={value => enableFilelistPreview.value = value}
               />
@@ -518,8 +538,8 @@ const PreferencesContent = defineComponent({
                 <div class="flex min-w-0 items-center gap-2.5">
                   <Icon name={I.FILE_VIDEO} size="sm" class="text-base-content shrink-0" />
                   <div class="flex min-w-0 flex-col">
-                    <span class="text-base-content text-sm leading-5 font-medium">视频截图张数</span>
-                    <span class="pref-text-subtle text-xs leading-4">时间轴预览与详情页分段截图数量</span>
+                    <span class="text-base-content text-sm leading-5 font-medium">{t('pref.previewCount')}</span>
+                    <span class="pref-text-subtle text-xs leading-4">{t('pref.previewCountDesc')}</span>
                   </div>
                 </div>
                 <select
@@ -529,7 +549,7 @@ const PreferencesContent = defineComponent({
                   disabled={!enableFilelistPreview.value}
                   onChange={event => previewCount.value = Number((event.target as HTMLSelectElement).value)}
                 >
-                  {[4, 5, 6, 8].map(n => <option key={n} value={n}>{`${n} 张`}</option>)}
+                  {[4, 5, 6, 8].map(n => <option key={n} value={n}>{t('pref.previewCountUnit', { n })}</option>)}
                 </select>
               </label>
 
@@ -537,14 +557,14 @@ const PreferencesContent = defineComponent({
                 <div class="flex min-w-0 items-center gap-2.5">
                   <Icon name={I.DELETE} size="sm" class="text-base-content shrink-0" />
                   <div class="flex min-w-0 flex-col">
-                    <span class="text-base-content text-sm leading-5 font-medium">分段截图历史缓存</span>
+                    <span class="text-base-content text-sm leading-5 font-medium">{t('pref.coverCache')}</span>
                     <span class="pref-text-subtle text-xs leading-4">
                       {coverStatusText.value
                         || (coverStats.value === null
-                          ? '正在统计本地截图缓存…'
+                          ? t('pref.coverCacheChecking')
                           : coverStats.value.count > 0
-                            ? `已缓存 ${coverStats.value.count} 张（约 ${format.fileSize(coverStats.value.totalBytes)}） · 新图规格 480px`
-                            : '当前暂无本地分段截图缓存（新图规格 480px）')}
+                            ? t('pref.coverCacheStats', { count: coverStats.value.count, size: format.fileSize(coverStats.value.totalBytes) })
+                            : t('pref.coverCacheEmpty'))}
                     </span>
                   </div>
                 </div>
@@ -554,7 +574,7 @@ const PreferencesContent = defineComponent({
                   disabled={coverClearing.value || backupBusy.value || (coverStats.value !== null && coverStats.value.count === 0)}
                   onClick={handleClearVideoCoverHistory}
                 >
-                  {coverClearing.value ? '清空中...' : '清空历史'}
+                  {coverClearing.value ? t('common.clearing') : t('common.clearHistory')}
                 </button>
               </div>
 
@@ -565,40 +585,40 @@ const PreferencesContent = defineComponent({
                 <div class="flex min-w-0 items-center gap-2.5">
                   <Icon name={I.PLAY} size="sm" class="text-base-content shrink-0" />
                   <div class="flex min-w-0 flex-col">
-                    <span class="text-base-content text-sm leading-5 font-medium">播放器打开方式</span>
-                    <span class="pref-text-subtle text-xs leading-4">选择在当前窗口浮窗播放或跳转到新页面播放</span>
+                    <span class="text-base-content text-sm leading-5 font-medium">{t('pref.playerOpenMode')}</span>
+                    <span class="pref-text-subtle text-xs leading-4">{t('pref.playerOpenModeDesc')}</span>
                   </div>
                 </div>
                 <select
                   id="player-open-mode"
-                  aria-label="播放器打开方式"
+                  aria-label={t('pref.playerOpenMode')}
                   class="select select-bordered select-xs pref-input-2 w-28 shrink-0 rounded-md"
                   value={playerOpenMode.value}
                   onChange={event => playerOpenMode.value = (event.target as HTMLSelectElement).value as PlayerOpenMode}
                 >
-                  <option value="overlay">浮窗播放</option>
-                  <option value="newTab">新页面播放</option>
+                  <option value="overlay">{t('pref.playerOpenMode.overlay')}</option>
+                  <option value="newTab">{t('pref.playerOpenMode.newTab')}</option>
                 </select>
               </label>
 
               <SettingToggle
                 icon={I.PLAY}
-                label="播放页影片详情"
-                description="在播放器页面显示影片介绍与侧边信息"
+                label={t('pref.playerMovieInfo')}
+                description={t('pref.playerMovieInfoDesc')}
                 modelValue={playerMovieInfo.value}
                 onUpdate:modelValue={value => playerMovieInfo.value = value}
               />
               <SettingToggle
                 icon={I.MARKER}
-                label="打点同步到 115 文件备注"
-                description="自动将播放打点写入文件原生备注，换设备打开即可恢复"
+                label={t('pref.syncMarkers')}
+                description={t('pref.syncMarkersDesc')}
                 modelValue={syncMarkersToFileDesc.value}
                 onUpdate:modelValue={value => syncMarkersToFileDesc.value = value}
               />
               <SettingToggle
                 icon={I.DOCUMENT}
-                label="启用 FANZA / DMM 官方源"
-                description="需日本 IP；开启后优先从 FANZA 获取高清封面与官方元数据"
+                label={t('pref.fanza')}
+                description={t('pref.fanzaDesc')}
                 modelValue={enableFanzaSource.value}
                 onUpdate:modelValue={value => enableFanzaSource.value = value}
               />
@@ -608,16 +628,36 @@ const PreferencesContent = defineComponent({
 
         {/* 右栏：索引与刮削目录 · 缓存与数据同步 · 关于 */}
         <div class="flex min-w-0 flex-col gap-4">
-          <Card title="索引与刮削目录" hint="分别配置 AV 与院线影视目录，修改后自动重扫" icon={I.FOLDER_OPEN}>
+          <Card title={t('pref.card.folders')} hint={t('pref.card.foldersHint')} icon={I.FOLDER_OPEN}>
             <div class="flex flex-col gap-3">
+              {/* 刮削元数据语言 */}
+              <label class="pref-surface-2 flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5" for="scrape-language-select">
+                <div class="flex min-w-0 flex-col">
+                  <span class="text-base-content text-xs font-medium">{t('pref.scrapeLang')}</span>
+                  <span class="pref-text-subtle text-[11px] leading-4">{t('pref.scrapeLangHint')}</span>
+                </div>
+                <select
+                  id="scrape-language-select"
+                  aria-label={t('pref.scrapeLang')}
+                  class="select select-bordered select-xs pref-input-2 w-32 shrink-0 rounded-lg"
+                  value={scrapeLanguage.value}
+                  onChange={event => scrapeLanguage.value = (event.target as HTMLSelectElement).value as ScrapeLanguageSetting}
+                >
+                  {SUPPORTED_LOCALES.map(item => (
+                    <option key={item.code} value={item.code}>{item.nativeLabel}</option>
+                  ))}
+                  <option value="follow">{t('pref.scrapeLang.follow')}</option>
+                </select>
+              </label>
+
               {/* AV / 番号影视目录 */}
               <div class="pref-surface-2 flex flex-col gap-2 rounded-lg border p-3">
                 <div class="flex items-center justify-between gap-2 text-xs">
-                  <span class="text-base-content font-medium">AV / 番号影视目录</span>
+                  <span class="text-base-content font-medium">{t('pref.folders.javTitle')}</span>
                   <span class="pref-text-subtle text-[11px] tabular-nums">
                     {getIndexFoldersByCategory(indexRootFolders.value, 'jav').length > 0
-                      ? `已选 ${getIndexFoldersByCategory(indexRootFolders.value, 'jav').length} 个`
-                      : '全盘扫描'}
+                      ? t('pref.folders.selectedCount', { n: getIndexFoldersByCategory(indexRootFolders.value, 'jav').length })
+                      : t('pref.folders.fullScan')}
                   </span>
                 </div>
                 {getIndexFoldersByCategory(indexRootFolders.value, 'jav').length > 0
@@ -633,7 +673,7 @@ const PreferencesContent = defineComponent({
                             <button
                               type="button"
                               class="pref-text-subtle hover:text-base-content rounded-sm p-0.5"
-                              aria-label={`移除 ${folder.name}`}
+                              aria-label={t('common.remove', { name: folder.name })}
                               onClick={() => handleRemoveCategoryFolder('jav', folder.cid)}
                             >
                               <Icon name={I.CLOSE} size="xs" />
@@ -644,7 +684,7 @@ const PreferencesContent = defineComponent({
                     )
                   : (
                       <p class="pref-text-subtle text-[11px]">
-                        未指定目录时默认扫描全盘（仅归入「番号影视」）。
+                        {t('pref.folders.javEmpty')}
                       </p>
                     )}
                 <div class="flex gap-2 pt-0.5">
@@ -654,7 +694,7 @@ const PreferencesContent = defineComponent({
                     onClick={() => handlePickCategoryFolders('jav')}
                   >
                     <Icon name={I.FOLDER_OPEN} size="xs" />
-                    <span>选择 AV 目录</span>
+                    <span>{t('pref.folders.javPickBtn')}</span>
                   </button>
                   {getIndexFoldersByCategory(indexRootFolders.value, 'jav').length > 0 && (
                     <button
@@ -662,7 +702,7 @@ const PreferencesContent = defineComponent({
                       class="btn btn-xs btn-ghost pref-text-muted rounded-lg"
                       onClick={() => handleResetCategoryFolders('jav')}
                     >
-                      恢复全盘
+                      {t('pref.folders.javResetBtn')}
                     </button>
                   )}
                 </div>
@@ -671,8 +711,8 @@ const PreferencesContent = defineComponent({
               {/* 启用院线影视栏目开关 */}
               <SettingToggle
                 icon={I.FILE_VIDEO}
-                label="启用院线影视栏目"
-                description="开启后在侧边栏显示「院线影视」，内置电影与剧集自动刮削"
+                label={t('pref.folders.cinemaToggle')}
+                description={t('pref.folders.cinemaToggleDesc')}
                 modelValue={enableCinemaLibrary.value}
                 onUpdate:modelValue={(value) => {
                   enableCinemaLibrary.value = value
@@ -684,11 +724,11 @@ const PreferencesContent = defineComponent({
               {enableCinemaLibrary.value && (
                 <div class="pref-surface-2 flex flex-col gap-2 rounded-lg border p-3">
                   <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="text-base-content font-medium">院线影视目录</span>
+                    <span class="text-base-content font-medium">{t('pref.folders.cinemaTitle')}</span>
                     <span class="pref-text-subtle text-[11px] tabular-nums">
                       {getIndexFoldersByCategory(indexRootFolders.value, 'cinema').length > 0
-                        ? `已选 ${getIndexFoldersByCategory(indexRootFolders.value, 'cinema').length} 个`
-                        : '未配置'}
+                        ? t('pref.folders.selectedCount', { n: getIndexFoldersByCategory(indexRootFolders.value, 'cinema').length })
+                        : t('pref.folders.notConfigured')}
                     </span>
                   </div>
                   {getIndexFoldersByCategory(indexRootFolders.value, 'cinema').length > 0
@@ -704,7 +744,7 @@ const PreferencesContent = defineComponent({
                               <button
                                 type="button"
                                 class="pref-text-subtle hover:text-base-content rounded-sm p-0.5"
-                                aria-label={`移除 ${folder.name}`}
+                                aria-label={t('common.remove', { name: folder.name })}
                                 onClick={() => handleRemoveCategoryFolder('cinema', folder.cid)}
                               >
                                 <Icon name={I.CLOSE} size="xs" />
@@ -715,7 +755,7 @@ const PreferencesContent = defineComponent({
                       )
                     : (
                         <p class="pref-text-subtle text-[11px]">
-                          请选择存放电影或剧集的 115 目录，避免与 AV 混在一起。
+                          {t('pref.folders.cinemaEmpty')}
                         </p>
                       )}
                   <div class="flex gap-2 pt-0.5">
@@ -725,7 +765,7 @@ const PreferencesContent = defineComponent({
                       onClick={() => handlePickCategoryFolders('cinema')}
                     >
                       <Icon name={I.FOLDER_OPEN} size="xs" />
-                      <span>选择院线目录</span>
+                      <span>{t('pref.folders.cinemaPickBtn')}</span>
                     </button>
                     {getIndexFoldersByCategory(indexRootFolders.value, 'cinema').length > 0 && (
                       <button
@@ -733,7 +773,7 @@ const PreferencesContent = defineComponent({
                         class="btn btn-xs btn-ghost pref-text-muted rounded-lg"
                         onClick={() => handleResetCategoryFolders('cinema')}
                       >
-                        清空
+                        {t('common.clear')}
                       </button>
                     )}
                   </div>
@@ -742,7 +782,7 @@ const PreferencesContent = defineComponent({
             </div>
           </Card>
 
-          <Card title="缓存与数据同步" hint="单文件 .115bak 跨设备迁移（兼容旧 .json）" icon={I.SORT_DATABASE}>
+          <Card title={t('pref.card.backup')} hint={t('pref.card.backupHint')} icon={I.SORT_DATABASE}>
             <input
               ref={backupFileInputRef}
               type="file"
@@ -758,7 +798,7 @@ const PreferencesContent = defineComponent({
                   checked={exportIncludeCustomMedia.value}
                   onChange={event => exportIncludeCustomMedia.value = (event.target as HTMLInputElement).checked}
                 />
-                <span>包含自定义封面与头像</span>
+                <span>{t('pref.backup.includeMedia')}</span>
               </label>
               <label class="text-base-content/90 flex cursor-pointer items-center gap-2">
                 <input
@@ -767,7 +807,7 @@ const PreferencesContent = defineComponent({
                   checked={exportIncludePosterThumbs.value}
                   onChange={event => exportIncludePosterThumbs.value = (event.target as HTMLInputElement).checked}
                 />
-                <span>包含海报墙缩略图缓存（体积较大，新设备秒开海报墙）</span>
+                <span>{t('pref.backup.includeThumbs')}</span>
               </label>
             </div>
             <div class="flex gap-2 pt-1">
@@ -778,7 +818,7 @@ const PreferencesContent = defineComponent({
                 onClick={handleExportBackup}
               >
                 <Icon name={I.EXPORT} size="sm" />
-                <span>{backupBusy.value ? '处理中...' : '导出 .115bak'}</span>
+                <span>{backupBusy.value ? t('common.processing') : t('pref.backup.exportBtn')}</span>
               </button>
               <button
                 type="button"
@@ -787,7 +827,7 @@ const PreferencesContent = defineComponent({
                 onClick={() => backupFileInputRef.value?.click()}
               >
                 <Icon name={I.IMPORT} size="sm" />
-                <span>导入备份</span>
+                <span>{t('pref.backup.importBtn')}</span>
               </button>
             </div>
             <div class="grid grid-cols-2 gap-2">
@@ -798,7 +838,7 @@ const PreferencesContent = defineComponent({
                 onClick={handlePruneOrphanCache}
               >
                 <Icon name={I.DELETE} size="xs" />
-                <span>清理孤立刮削缓存</span>
+                <span>{t('pref.backup.pruneBtn')}</span>
               </button>
               <button
                 type="button"
@@ -807,7 +847,7 @@ const PreferencesContent = defineComponent({
                 onClick={handleClearVideoCoverHistory}
               >
                 <Icon name={I.DELETE} size="xs" />
-                <span>{coverClearing.value ? '清空中...' : '清空分段截图历史'}</span>
+                <span>{coverClearing.value ? t('common.clearing') : t('pref.backup.clearCoverBtn')}</span>
               </button>
             </div>
             {backupStatus.value && (
@@ -827,7 +867,7 @@ const PreferencesContent = defineComponent({
           </Card>
 
           <Card
-            title="关于"
+            title={t('pref.card.about')}
             hint={GM_info.script.name}
             icon={I.ABOUT}
             v-slots={{
@@ -839,9 +879,9 @@ const PreferencesContent = defineComponent({
             }}
           >
             <div class="flex gap-2">
-              {aboutLink('https://amasun.github.io/115master/', I.DOCUMENT, '产品文档')}
-              {aboutLink('https://github.com/amasun/115master', I.GITHUB, 'GitHub 仓库')}
-              {aboutLink('https://github.com/amasun', I.SPONSOR, '赞助作者')}
+              {aboutLink('https://amasun.github.io/115master/', I.DOCUMENT, t('pref.about.docs'))}
+              {aboutLink('https://github.com/amasun/115master', I.GITHUB, t('pref.about.github'))}
+              {aboutLink('https://github.com/amasun', I.SPONSOR, t('pref.about.sponsor'))}
             </div>
           </Card>
         </div>

@@ -9,12 +9,12 @@
       <!-- 题材 -->
       <div class="flex shrink-0 items-center gap-1.5">
         <label class="flex shrink-0 items-center gap-1.5">
-          <span class="shrink-0 whitespace-nowrap text-[#71717A]">题材</span>
+          <span class="shrink-0 whitespace-nowrap text-[#71717A]">{{ t('filter.genre') }}</span>
           <select
             v-model="store.filter.genre"
             class="select select-xs select-bordered w-auto max-w-36 min-w-24 rounded-lg border-white/[0.08] bg-[#121215] text-[#F4F4F5]"
           >
-            <option :value="undefined">全部题材</option>
+            <option :value="undefined">{{ t('filter.genreAll') }}</option>
             <optgroup
               v-for="group in groupedGenres"
               :key="group.key"
@@ -38,19 +38,19 @@
           :aria-expanded="genreBrowserOpen"
           @click="genreBrowserOpen = !genreBrowserOpen"
         >
-          分类浏览
+          {{ t('filter.genreBrowse') }}
         </button>
       </div>
 
       <!-- 年份 -->
       <label class="flex shrink-0 items-center gap-1.5">
-        <span class="shrink-0 whitespace-nowrap text-[#71717A]">年份</span>
+        <span class="shrink-0 whitespace-nowrap text-[#71717A]">{{ t('filter.year') }}</span>
         <select
           :value="store.filter.year ?? ''"
           class="select select-xs select-bordered w-auto min-w-24 rounded-lg border-white/[0.08] bg-[#121215] text-[#F4F4F5]"
           @change="onYearChange"
         >
-          <option value="">全部年份</option>
+          <option value="">{{ t('filter.yearAll') }}</option>
           <option
             v-for="item in store.libraryIndex.years"
             :key="item.year"
@@ -63,12 +63,12 @@
 
       <!-- 导演 -->
       <label class="flex shrink-0 items-center gap-1.5">
-        <span class="text-base-content/55 shrink-0 whitespace-nowrap">导演</span>
+        <span class="text-base-content/55 shrink-0 whitespace-nowrap">{{ t('filter.director') }}</span>
         <select
           v-model="store.filter.director"
           class="select select-xs select-bordered bg-base-100/70 w-auto max-w-36 min-w-24 rounded-full"
         >
-          <option :value="undefined">全部导演</option>
+          <option :value="undefined">{{ t('filter.directorAll') }}</option>
           <option
             v-for="item in store.libraryIndex.directors.slice(0, 100)"
             :key="item.name"
@@ -81,12 +81,12 @@
 
       <!-- 片商 -->
       <label v-if="store.libraryIndex.publishers.length > 0" class="flex shrink-0 items-center gap-1.5">
-        <span class="text-base-content/55 shrink-0 whitespace-nowrap">片商</span>
+        <span class="text-base-content/55 shrink-0 whitespace-nowrap">{{ t('filter.publisher') }}</span>
         <select
           v-model="store.filter.publisher"
           class="select select-xs select-bordered bg-base-100/70 w-auto max-w-36 min-w-24 rounded-full"
         >
-          <option :value="undefined">全部片商</option>
+          <option :value="undefined">{{ t('filter.publisherAll') }}</option>
           <option
             v-for="item in store.libraryIndex.publishers.slice(0, 100)"
             :key="item.name"
@@ -99,12 +99,12 @@
 
       <!-- 115 网盘标签 -->
       <label v-if="store.libraryIndex.driveLabels.length > 0" class="flex shrink-0 items-center gap-1.5">
-        <span class="text-base-content/55 shrink-0 whitespace-nowrap">标签</span>
+        <span class="text-base-content/55 shrink-0 whitespace-nowrap">{{ t('filter.label') }}</span>
         <select
           v-model="store.filter.driveLabel"
           class="select select-xs select-bordered bg-base-100/70 w-auto max-w-36 min-w-24 rounded-full"
         >
-          <option :value="undefined">全部标签</option>
+          <option :value="undefined">{{ t('filter.labelAll') }}</option>
           <option
             v-for="item in store.libraryIndex.driveLabels"
             :key="item.id"
@@ -117,7 +117,7 @@
 
       <!-- 刮削状态 -->
       <div class="flex shrink-0 items-center gap-1">
-        <span class="text-base-content/55 mr-0.5 shrink-0 whitespace-nowrap">状态</span>
+        <span class="text-base-content/55 mr-0.5 shrink-0 whitespace-nowrap">{{ t('filter.status') }}</span>
         <button
           v-for="option in scrapeOptions"
           :key="option.value"
@@ -132,7 +132,7 @@
 
       <!-- 最近入库时间窗口 -->
       <div class="flex shrink-0 items-center gap-1">
-        <span class="text-base-content/55 mr-0.5 shrink-0 whitespace-nowrap">入库</span>
+        <span class="text-base-content/55 mr-0.5 shrink-0 whitespace-nowrap">{{ t('filter.recent') }}</span>
         <button
           v-for="option in recentDaysOptions"
           :key="String(option.value ?? 'all')"
@@ -153,7 +153,7 @@
         @click="store.filter.onlyStarred = !store.filter.onlyStarred"
       >
         <Icon :name="I.STAR" :filled="store.filter.onlyStarred" class="text-sm" />
-        <span>仅看星标</span>
+        <span>{{ t('filter.onlyStarred') }}</span>
       </button>
 
       <!-- 仅看有打点 -->
@@ -164,7 +164,7 @@
         @click="store.filter.onlyMarked = !store.filter.onlyMarked"
       >
         <Icon :name="I.MARKER" :filled="store.filter.onlyMarked" class="text-sm" />
-        <span>仅看有打点</span>
+        <span>{{ t('filter.onlyMarked') }}</span>
       </button>
 
       <!-- 仅看 LTX 高级去码 -->
@@ -173,7 +173,7 @@
         type="button"
         class="btn btn-xs shrink-0 gap-1 rounded-full font-normal whitespace-nowrap"
         :class="store.filter.onlyLtx ? 'border-transparent bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 font-medium text-white' : 'btn-ghost'"
-        title="仅显示包含 LTX 高级去码版本的影片"
+        :title="t('filter.onlyLtxTip')"
         @click="store.filter.onlyLtx = !store.filter.onlyLtx"
       >
         <span>LTX</span>
@@ -186,10 +186,10 @@
         type="button"
         class="btn btn-xs shrink-0 gap-1 rounded-full font-normal whitespace-nowrap"
         :class="store.filter.onlyUncensored ? 'btn-success font-medium' : 'btn-ghost'"
-        title="仅显示无码 / 破解 / LADA / LTX 影片"
+        :title="t('filter.onlyUncensoredTip')"
         @click="store.filter.onlyUncensored = !store.filter.onlyUncensored"
       >
-        <span>无码</span>
+        <span>{{ t('filter.uncensored') }}</span>
         <span v-if="store.uncensoredCount > 0" class="tabular-nums opacity-80">({{ store.uncensoredCount }})</span>
       </button>
 
@@ -203,7 +203,7 @@
           @click="store.hideAdVideos = !store.hideAdVideos"
         >
           <Icon :name="store.hideAdVideos ? I.PREVIEW_OFF : I.VIEW" class="text-sm" />
-          <span>隐藏疑似广告视频</span>
+          <span>{{ t('header.hideAds') }}</span>
           <span v-if="store.adEntryCount > 0" class="tabular-nums opacity-75">
             ({{ store.adEntryCount }})
           </span>
@@ -223,7 +223,7 @@
             @change="commitDurationDraft"
             @blur="commitDurationDraft"
           >
-          <span class="text-base-content/55 shrink-0 whitespace-nowrap">秒</span>
+          <span class="text-base-content/55 shrink-0 whitespace-nowrap">{{ t('filter.sec') }}</span>
 
           <div
             class="bg-base-content/6 inline-flex shrink-0 items-center rounded-full p-0.5"
@@ -238,10 +238,10 @@
                 : 'text-base-content/65 hover:text-base-content'"
               aria-label="广告筛选关系：且 (AND)"
               :aria-pressed="store.adFilterOptions.matchMode === 'and'"
-              title="且 (AND)：同时满足时长和体积上限"
+              :title="t('filter.andTitle')"
               @click="store.commitAdThresholds({ matchMode: 'and' })"
             >
-              且
+              {{ t('filter.and') }}
             </button>
             <button
               type="button"
@@ -251,10 +251,10 @@
                 : 'text-base-content/65 hover:text-base-content'"
               aria-label="广告筛选关系：或 (OR)"
               :aria-pressed="store.adFilterOptions.matchMode === 'or'"
-              title="或 (OR)：满足时长或体积任一上限"
+              :title="t('filter.orTitle')"
               @click="store.commitAdThresholds({ matchMode: 'or' })"
             >
-              或
+              {{ t('filter.or') }}
             </button>
           </div>
 
@@ -275,26 +275,26 @@
           type="button"
           class="btn btn-ghost btn-xs text-base-content/55 hover:text-base-content shrink-0 rounded-full font-normal whitespace-nowrap"
           aria-label="前往垃圾文件清理"
-          title="前往「去重与清理」批量处理疑似广告视频"
+          :title="t('filter.goCleanupTitle')"
           @click="router.push({ name: 'library-cleanup', query: { tab: 'junk' } })"
         >
-          去清理
+          {{ t('filter.goCleanup') }}
         </button>
       </div>
 
       <!-- 移动端补充排序切换 -->
       <label class="flex shrink-0 items-center gap-1.5 md:hidden">
-        <span class="text-base-content/55 shrink-0 whitespace-nowrap">排序</span>
+        <span class="text-base-content/55 shrink-0 whitespace-nowrap">{{ t('filter.sort') }}</span>
         <select
           v-model="store.filter.sortBy"
           class="select select-xs select-bordered bg-base-100/70 w-auto min-w-24 rounded-full"
         >
-          <option value="mtime">最近入库</option>
-          <option value="releaseDate">发行日期</option>
-          <option value="rating">评分</option>
-          <option value="duration">片长</option>
-          <option value="size">文件大小</option>
-          <option value="title">番号 / 名称</option>
+          <option value="mtime">{{ t('header.sort.mtime') }}</option>
+          <option value="releaseDate">{{ t('header.sort.releaseDate') }}</option>
+          <option value="rating">{{ t('header.sort.rating') }}</option>
+          <option value="duration">{{ t('header.sort.duration') }}</option>
+          <option value="size">{{ t('header.sort.size') }}</option>
+          <option value="title">{{ t('header.sort.title') }}</option>
         </select>
       </label>
     </div>
@@ -342,6 +342,7 @@ import type { GenreGroupKey } from './genreGroups'
 import type { LibraryRecentDays, LibraryScrapeFilter } from '@/utils/mediaIndex'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { t } from '@/i18n'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import {
@@ -405,17 +406,17 @@ function commitSizeDraft() {
   adSizeDraft.value = next
 }
 
-const scrapeOptions: Array<{ value: LibraryScrapeFilter, label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'scraped', label: '已刮削' },
-  { value: 'unscraped', label: '待刮削' },
-]
+const scrapeOptions = computed<Array<{ value: LibraryScrapeFilter, label: string }>>(() => [
+  { value: 'all', label: t('common.all') },
+  { value: 'scraped', label: t('filter.scraped') },
+  { value: 'unscraped', label: t('filter.unscraped') },
+])
 
-const recentDaysOptions: Array<{ value: LibraryRecentDays | undefined, label: string }> = [
-  { value: undefined, label: '全部' },
-  { value: 7, label: '近 7 天' },
-  { value: 30, label: '近 30 天' },
-]
+const recentDaysOptions = computed<Array<{ value: LibraryRecentDays | undefined, label: string }>>(() => [
+  { value: undefined, label: t('common.all') },
+  { value: 7, label: t('filter.recentDays', { n: 7 }) },
+  { value: 30, label: t('filter.recentDays', { n: 30 }) },
+])
 
 function onYearChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value

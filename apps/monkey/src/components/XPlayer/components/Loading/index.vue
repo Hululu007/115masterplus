@@ -22,7 +22,7 @@ import { clsx } from '@/utils/clsx'
 /** 样式抽象 */
 const styles = clsx({
   container:
-    'pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-end gap-1',
+    'pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-end gap-1',
   track:
     'h-[2px] w-full overflow-hidden bg-white/15',
   bar:

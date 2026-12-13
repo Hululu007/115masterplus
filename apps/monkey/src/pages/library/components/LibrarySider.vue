@@ -10,7 +10,7 @@
         <LogoMark aria-hidden="true" class="size-7 shrink-0 text-[#F4F4F5]" />
         <span class="inline-flex items-center gap-1">
           <span class="text-[16px] leading-none font-bold tracking-tight text-[#F4F4F5]">115Master</span>
-          <span class="inline-flex items-center rounded-[4px] bg-[#FF9000] px-1.5 py-[3px] text-[13px] leading-none font-extrabold text-[#000000]">影视库</span>
+          <span class="inline-flex items-center rounded-[4px] bg-[#FF9000] px-1.5 py-[3px] text-[13px] leading-none font-extrabold text-[#000000]">{{ t('nav.libraryBadge') }}</span>
         </span>
       </RouterLink>
     </div>
@@ -24,7 +24,7 @@
       @click="openCloudDownload"
     >
       <Icon :name="I.ADD_LINK" class="text-lg" />
-      <span>离线下载</span>
+      <span>{{ t('nav.cloudDownload') }}</span>
     </Button>
 
     <!-- 主导航与片单滚动区 -->
@@ -66,7 +66,7 @@
                   fill="currentColor"
                 />
               </svg>
-              <span>番号影视</span>
+              <span>{{ t('nav.allWorks') }}</span>
             </span>
             <span
               class="text-xs tabular-nums"
@@ -147,7 +147,7 @@
                 class="text-lg"
                 :class="isActorsActive ? 'text-[#B6F508]' : ''"
               />
-              <span>演员</span>
+              <span>{{ t('nav.actors') }}</span>
             </span>
             <span
               class="text-xs tabular-nums"
@@ -171,7 +171,7 @@
                 class="text-lg"
                 :class="isStarredActive ? 'text-[#B6F508]' : ''"
               />
-              <span>星标收藏</span>
+              <span>{{ t('nav.starred') }}</span>
             </span>
             <span
               class="text-xs tabular-nums"
@@ -195,7 +195,7 @@
                 class="text-lg"
                 :class="isMarkedActive ? 'text-[#B6F508]' : ''"
               />
-              <span>有打点</span>
+              <span>{{ t('nav.marked') }}</span>
             </span>
             <span
               class="text-xs tabular-nums"
@@ -220,7 +220,7 @@
                 class="text-lg"
                 :class="isHistoryActive ? 'text-[#B6F508]' : ''"
               />
-              <span>观看历史</span>
+              <span>{{ t('nav.history') }}</span>
             </span>
             <span
               class="text-xs tabular-nums"
@@ -231,7 +231,7 @@
         <li>
           <button
             type="button"
-            aria-label="标签与标签管理"
+            :aria-label="t('nav.tagsAria')"
             :aria-expanded="store.tagRailOpen"
             class="flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm transition-colors"
             :class="isTagsActive
@@ -246,7 +246,7 @@
                 class="text-lg"
                 :class="isTagsActive ? 'text-[#B6F508]' : ''"
               />
-              <span>标签</span>
+              <span>{{ t('nav.tags') }}</span>
             </span>
             <span
               v-if="tagCount > 0"
@@ -280,7 +280,7 @@
                   class="text-lg"
                   :class="isCinemaActive ? 'text-[#B6F508]' : ''"
                 />
-                <span>院线影视</span>
+                <span>{{ t('nav.cinema') }}</span>
               </span>
               <span
                 class="text-xs tabular-nums"
@@ -295,7 +295,7 @@
       <template v-if="unpinnedPlaylists.length > 0">
         <div class="my-2 h-px w-full shrink-0 bg-white/[0.06]" />
         <div class="flex shrink-0 items-center px-3 py-1">
-          <span class="text-[11px] font-medium tracking-wide text-[#71717A]">片单收藏</span>
+          <span class="text-[11px] font-medium tracking-wide text-[#71717A]">{{ t('nav.playlists') }}</span>
         </div>
         <ul class="flex shrink-0 flex-col gap-0.5">
           <li
@@ -337,7 +337,7 @@
     </div>
 
     <ActionMenu
-      aria-label="栏目操作菜单"
+      :aria-label="t('nav.menuAria')"
       :groups="navMenuGroups"
       :open="navMenuOpen"
       :position="navMenuPosition"
@@ -357,6 +357,7 @@ import { useAppDialog } from '@/app/dialog'
 import LogoMark from '@/assets/logo-mark.svg?component'
 import { useToast } from '@/components'
 import { useCloudDownloadAction } from '@/hooks/useDriveAction/useCloudDownloadAction'
+import { t } from '@/i18n'
 import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
@@ -404,12 +405,12 @@ function isPlaylistActive(playlistId: string): boolean {
 }
 function scrapeModeLabel(mode: CustomScrapeMode): string {
   if (mode === 'jav')
-    return '番号刮削'
+    return t('nav.scrapeMode.jav')
   if (mode === 'cinema')
-    return '院线刮削'
+    return t('nav.scrapeMode.cinema')
   if (mode === 'folder_collection')
-    return '目录合集'
-  return '纯本地'
+    return t('nav.scrapeMode.folderCollection')
+  return t('nav.scrapeMode.none')
 }
 
 type NavMenuTarget

@@ -1,5 +1,6 @@
 import type { JavInfo } from './jav'
 import dayjs from 'dayjs'
+import { resolveScrapeLocale } from '@/i18n'
 import { cleanActorName } from '@/utils/actressNameMatcher'
 import { appLogger } from '@/utils/logger'
 import { Jav, JAV_SOURCE } from './jav'
@@ -17,8 +18,10 @@ export class JavBus extends Jav {
   labels: { [k: string]: Element | undefined } = {}
 
   async getInfoByAvNumber(avNumber: string): Promise<JavInfo | undefined> {
-    const detailUrl = new URL(avNumber, this.baseUrl).href
-    const searchUrl = new URL(`/search/${avNumber}`, this.baseUrl).href
+    const scrapeLocale = resolveScrapeLocale()
+    const pathPrefix = scrapeLocale === 'en' ? '/en/' : scrapeLocale === 'ja' ? '/ja/' : '/'
+    const detailUrl = new URL(`${pathPrefix}${avNumber}`, this.baseUrl).href
+    const searchUrl = new URL(`${pathPrefix}search/${avNumber}`, this.baseUrl).href
     this.detailUrl = detailUrl
     this.searchUrl = searchUrl
     const html = await this.request.get(detailUrl)
@@ -64,7 +67,7 @@ export class JavBus extends Jav {
   }
 
   parseAvNumber() {
-    return this.labels['識別碼']?.nextElementSibling?.textContent?.trim() ?? ''
+    return this.getLabel('識別碼', '品番', 'ID')?.nextElementSibling?.textContent?.trim() ?? ''
   }
 
   parseTitle(dom: Document) {
@@ -73,19 +76,19 @@ export class JavBus extends Jav {
   }
 
   parseDate() {
-    const date = this.labels['發行日期']?.parentElement?.textContent
+    const date = this.getLabel('發行日期', '発売日', 'Release Date')?.parentElement?.textContent
     return date
       ? dayjs(date.trim().replace(/[^\d-]/g, '')).valueOf()
       : undefined
   }
 
   parseDuration() {
-    const duration = this.labels['長度']?.parentElement?.textContent
+    const duration = this.getLabel('長度', '収録時間', 'Length')?.parentElement?.textContent
     return duration ? Number(duration.trim().replace(/\D/g, '')) : undefined
   }
 
   parseDirector() {
-    const directors = this.labels['導演']?.parentElement?.querySelectorAll('a')
+    const directors = this.getLabel('導演', '監督', 'Director')?.parentElement?.querySelectorAll('a')
     return directors?.length
       ? Array.from(directors).map(i => ({
           name: i.textContent!,
@@ -108,7 +111,7 @@ export class JavBus extends Jav {
     logger.info('开始解析 JavBus 演员头像')
 
     const actors
-      = this.labels['演員']?.parentElement?.nextElementSibling?.querySelectorAll(
+      = this.getLabel('演員', '出演', 'Stars')?.parentElement?.nextElementSibling?.querySelectorAll(
         'li',
       )
     const result = actors?.length
@@ -135,7 +138,7 @@ export class JavBus extends Jav {
   }
 
   parseStudio() {
-    const studios = this.labels['製作商']?.parentElement?.querySelectorAll('a')
+    const studios = this.getLabel('製作商', 'メーカー', 'Studio')?.parentElement?.querySelectorAll('a')
     return studios?.length
       ? Array.from(studios).map(i => ({
           name: i.textContent!,
@@ -146,7 +149,7 @@ export class JavBus extends Jav {
 
   parsePublisher() {
     const publishers
-      = this.labels['發行商']?.parentElement?.querySelectorAll('a')
+      = this.getLabel('發行商', 'レーベル', 'Label')?.parentElement?.querySelectorAll('a')
     return publishers?.length
       ? Array.from(publishers).map(i => ({
           name: i.textContent!,
@@ -213,7 +216,7 @@ export class JavBus extends Jav {
   }
 
   parseSeries() {
-    const series = this.labels['系列']?.parentElement?.querySelectorAll('a')
+    const series = this.getLabel('系列', 'シリーズ', 'Series')?.parentElement?.querySelectorAll('a')
     return series?.length
       ? Array.from(series).map(i => ({
           name: i.textContent!,
@@ -224,7 +227,7 @@ export class JavBus extends Jav {
 
   parseCategory() {
     const categories
-      = this.labels['類別']?.nextElementSibling?.querySelectorAll('a')
+      = this.getLabel('類別', 'ジャンル', 'Genre')?.nextElementSibling?.querySelectorAll('a')
     return categories?.length
       ? Array.from(categories).map(i => ({
           name: i.textContent!,
@@ -235,5 +238,14 @@ export class JavBus extends Jav {
 
   parseComments() {
     return []
+  }
+
+  private getLabel(...keys: string[]): Element | undefined {
+    for (const key of keys) {
+      const hit = this.labels[key]
+      if (hit)
+        return hit
+    }
+    return undefined
   }
 }

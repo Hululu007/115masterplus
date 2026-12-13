@@ -1,6 +1,7 @@
 import type { ScrapeResult } from './scraperRegistry'
 import type { MediaActor, UnifiedMediaMeta } from './types'
 import { CacheCore } from '@115master/shared'
+import { getTmdbLanguage, resolveScrapeLocale } from '@/i18n'
 import { STORE_NAME } from '@/utils/cache/const'
 import { readAllCacheEntries } from '@/utils/cache/readAllEntries'
 import { appLogger } from '@/utils/logger'
@@ -142,14 +143,21 @@ interface TmdbDetailResponse {
   }
 }
 
-const regionDisplayNames = (() => {
+const regionDisplayNamesCache = new Map<string, Intl.DisplayNames | null>()
+
+function getRegionDisplayNames(tmdbLang: string): Intl.DisplayNames | null {
+  if (regionDisplayNamesCache.has(tmdbLang))
+    return regionDisplayNamesCache.get(tmdbLang) ?? null
+  let instance: Intl.DisplayNames | null = null
   try {
-    return new Intl.DisplayNames(['zh-CN'], { type: 'region' })
+    instance = new Intl.DisplayNames([tmdbLang], { type: 'region' })
   }
   catch {
-    return null
+    instance = null
   }
-})()
+  regionDisplayNamesCache.set(tmdbLang, instance)
+  return instance
+}
 
 const COUNTRY_NAME_ALIASES: Record<string, string> = {
   中国香港特别行政区: '中国香港',
@@ -157,26 +165,27 @@ const COUNTRY_NAME_ALIASES: Record<string, string> = {
   台湾: '中国台湾',
 }
 
-function normalizeCountryName(raw: string): string {
+function normalizeCountryName(raw: string, tmdbLang = 'zh-CN'): string {
   const trimmed = raw.trim()
   if (!trimmed)
     return ''
-  return COUNTRY_NAME_ALIASES[trimmed] ?? trimmed
+  return tmdbLang === 'zh-CN' ? (COUNTRY_NAME_ALIASES[trimmed] ?? trimmed) : trimmed
 }
 
-function resolveIsoCountryName(code?: string, fallbackName?: string): string {
+function resolveIsoCountryName(code?: string, fallbackName?: string, tmdbLang = getTmdbLanguage()): string {
   const iso = code?.trim().toUpperCase()
-  if (iso && /^[A-Z]{2}$/.test(iso) && regionDisplayNames) {
+  const displayNames = getRegionDisplayNames(tmdbLang)
+  if (iso && /^[A-Z]{2}$/.test(iso) && displayNames) {
     try {
-      const localized = regionDisplayNames.of(iso)
+      const localized = displayNames.of(iso)
       if (localized && localized.toUpperCase() !== iso)
-        return normalizeCountryName(localized)
+        return normalizeCountryName(localized, tmdbLang)
     }
     catch {
       // 忽略无效地区码，回退原始名称
     }
   }
-  return normalizeCountryName(fallbackName || iso || '')
+  return normalizeCountryName(fallbackName || iso || '', tmdbLang)
 }
 
 function extractTmdbCountries(detail?: TmdbDetailResponse): string[] {
@@ -258,13 +267,14 @@ async function scrapeFromTmdb(params: {
   apiBase: string
 }): Promise<{ meta: UnifiedMediaMeta | null, rateLimited?: boolean, error?: string }> {
   const { mediaKey, title, queries, year, mediaType, apiKey, apiBase } = params
+  const tmdbLang = getTmdbLanguage()
   let resolvedType: 'movie' | 'tv' = mediaType
   let candidate: TmdbSearchCandidate | undefined
 
   for (const query of queries) {
     const searchParams: Record<string, string> = {
       query,
-      language: 'zh-CN',
+      language: tmdbLang,
       include_adult: 'false',
       ...(year ? { [mediaType === 'tv' ? 'first_air_date_year' : 'year']: String(year) } : {}),
     }
@@ -281,7 +291,7 @@ async function scrapeFromTmdb(params: {
 
     candidate = searchRes.data?.results?.[0]
     if (!candidate && year) {
-      const retryParams = { query, language: 'zh-CN', include_adult: 'false' }
+      const retryParams = { query, language: tmdbLang, include_adult: 'false' }
       searchRes = await tmdbFetchJson<TmdbSearchResponse>(apiBase, `/search/${mediaType}`, retryParams, apiKey)
       candidate = searchRes.data?.results?.[0]
     }
@@ -289,7 +299,7 @@ async function scrapeFromTmdb(params: {
       const altType: 'movie' | 'tv' = mediaType === 'movie' ? 'tv' : 'movie'
       const altRes = await tmdbFetchJson<TmdbSearchResponse>(apiBase, `/search/${altType}`, {
         query,
-        language: 'zh-CN',
+        language: tmdbLang,
         include_adult: 'false',
       }, apiKey)
       if (altRes.data?.results?.[0]) {
@@ -308,7 +318,7 @@ async function scrapeFromTmdb(params: {
   const detailRes = await tmdbFetchJson<TmdbDetailResponse>(
     apiBase,
     `/${resolvedType}/${candidate.id}`,
-    { language: 'zh-CN', append_to_response: 'credits' },
+    { language: tmdbLang, append_to_response: 'credits' },
     apiKey,
   )
   const detail = detailRes.data
@@ -635,6 +645,10 @@ export async function scrapeCinemaMetaDetailed(params: {
     tmdbFailure = { status: 'network_error', reason }
   }
 
+  const scrapeLocale = resolveScrapeLocale()
+  if (scrapeLocale !== 'zh-CN' && scrapeLocale !== 'zh-TW')
+    return tmdbFailure ?? { status: 'not_found' }
+
   try {
     const doubanResult = await scrapeFromDouban({
       mediaKey: params.mediaKey,
@@ -686,7 +700,7 @@ export async function enrichCinemaMetaByExternalId(meta: UnifiedMediaMeta): Prom
       const detailRes = await tmdbFetchJson<TmdbDetailResponse>(
         apiBase,
         `/${meta.kind}/${tmdbId}`,
-        { language: 'zh-CN', append_to_response: 'credits' },
+        { language: getTmdbLanguage(), append_to_response: 'credits' },
         apiKey,
       )
       if (detailRes.status === 429)
@@ -809,7 +823,7 @@ export async function searchTmdbPersonAvatars(query: string): Promise<TmdbPerson
       '/search/person',
       {
         query: trimmed,
-        language: 'zh-CN',
+        language: getTmdbLanguage(),
         include_adult: 'false',
       },
       apiKey,

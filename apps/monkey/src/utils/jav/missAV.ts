@@ -1,5 +1,7 @@
 import type { JavInfo } from './jav'
+import type { AppLocale } from '@/i18n'
 import dayjs from 'dayjs'
+import { resolveScrapeLocale } from '@/i18n'
 import { cleanActorName } from '@/utils/actressNameMatcher'
 import { performerFaceCache } from '@/utils/cache/performerFaceCache'
 import { getAvNumber } from '@/utils/getNumber'
@@ -27,12 +29,19 @@ function getActorNameFromUrl(url?: string): string {
   }
 }
 
+const MISSAV_LOCALE_BASE_URL: Record<AppLocale, string> = {
+  'zh-CN': 'https://missav.ws/cn/',
+  'zh-TW': 'https://missav.ws/tw/',
+  'en': 'https://missav.ws/en/',
+  'ja': 'https://missav.ws/ja/',
+}
+
 /**
  * MissAV 类
  */
 export class MissAV extends Jav {
   source = JAV_SOURCE.MISSAV
-  baseUrl = 'https://missav.ws/cn/'
+  baseUrl = MISSAV_LOCALE_BASE_URL['zh-CN']
   detailUrl = ''
   searchUrl = ''
   labels: { [k: string]: Element | undefined } = {}
@@ -43,8 +52,9 @@ export class MissAV extends Jav {
   })
 
   async getInfoByAvNumber(avNumber: string) {
+    this.baseUrl = MISSAV_LOCALE_BASE_URL[resolveScrapeLocale()]
     const detailUrl = new URL(avNumber, this.baseUrl).href
-    this.searchUrl = new URL(`/search/${encodeURIComponent(avNumber)}`, this.baseUrl).href
+    this.searchUrl = new URL(`search/${encodeURIComponent(avNumber)}`, this.baseUrl).href
 
     if (!detailUrl) {
       throw new Jav.NotFound()
@@ -102,8 +112,8 @@ export class MissAV extends Jav {
      */
     logger.info('开始解析 MissAV 番号')
 
-    /** 1.1 兼容旧版详情标签。 */
-    const labelAvNumber = this.labels['番号']?.nextElementSibling?.textContent?.trim()
+    /** 1.1 兼容旧版及多语言详情标签。 */
+    const labelAvNumber = this.getLabel('番号', '番號', 'Code', '品番')?.nextElementSibling?.textContent?.trim()
     /** 1.2 当前页面主要把番号放在 og:title 或 title 开头。 */
     const pageTitle = this.getPageTitle(dom)
     const avNumber = labelAvNumber || getAvNumber(pageTitle)
@@ -125,7 +135,7 @@ export class MissAV extends Jav {
     logger.info('开始解析 MissAV 标题')
 
     /** 1.1 旧详情标签优先，当前页面使用 Open Graph 标题。 */
-    const rawTitle = this.labels['标题']?.nextElementSibling?.textContent?.trim()
+    const rawTitle = this.getLabel('标题', '標題', 'Title', 'タイトル')?.nextElementSibling?.textContent?.trim()
       || this.getPageTitle(dom)
     const avNumber = this.parseAvNumber(dom)
     const escapedAvNumber = avNumber?.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -139,7 +149,7 @@ export class MissAV extends Jav {
   }
 
   parseDate(): JavInfo['date'] {
-    const date = this.labels['日期']?.nextElementSibling?.textContent?.trim()
+    const date = this.getLabel('日期', '發行日期', 'Release date', '配信開始日')?.nextElementSibling?.textContent?.trim()
     return date ? dayjs(date.replace(/[^\d-]/g, '')).valueOf() : 0
   }
 
@@ -148,7 +158,7 @@ export class MissAV extends Jav {
   }
 
   parseDirector(): JavInfo['director'] {
-    const directors = this.labels['导演']?.parentElement?.querySelectorAll('a')
+    const directors = this.getLabel('导演', '導演', 'Director', '監督')?.parentElement?.querySelectorAll('a')
     return directors?.length
       ? Array.from(directors).map(i => ({
           name: i.textContent!,
@@ -171,9 +181,9 @@ export class MissAV extends Jav {
     logger.info('开始解析 MissAV 演员链接')
 
     const femaleActors
-      = this.labels['女优']?.parentElement?.querySelectorAll('a')
+      = this.getLabel('女优', '女優', 'Actresses', 'Actress')?.parentElement?.querySelectorAll('a')
     const maleActors
-      = this.labels['男优']?.parentElement?.querySelectorAll('a')
+      = this.getLabel('男优', '男優', 'Actors', 'Actor')?.parentElement?.querySelectorAll('a')
     const labeledActors = [
       ...(femaleActors?.length
         ? Array.from(femaleActors).map(i => ({
@@ -477,7 +487,7 @@ export class MissAV extends Jav {
 
   parsePublisher(): JavInfo['publisher'] {
     const publisher
-      = this.labels['发行商']?.parentElement?.querySelectorAll('a')
+      = this.getLabel('发行商', '發行商', 'Maker', 'メーカー')?.parentElement?.querySelectorAll('a')
     return publisher?.length
       ? Array.from(publisher).map(i => ({
           name: i.textContent!,
@@ -533,7 +543,7 @@ export class MissAV extends Jav {
   }
 
   parseSeries(): JavInfo['series'] {
-    const series = this.labels['标籤']?.parentElement?.querySelectorAll('a')
+    const series = this.getLabel('标籤', '標籤', 'Tags', 'タグ')?.parentElement?.querySelectorAll('a')
     return series?.length
       ? Array.from(series)
           .map(i => ({
@@ -548,7 +558,7 @@ export class MissAV extends Jav {
   }
 
   parseCategory(): JavInfo['category'] {
-    const categories = this.labels['类型']?.parentElement?.querySelectorAll('a')
+    const categories = this.getLabel('类型', '類型', 'Genres', 'ジャンル')?.parentElement?.querySelectorAll('a')
     return categories?.length
       ? Array.from(categories).map(i => ({
           name: i.textContent!,
@@ -558,6 +568,15 @@ export class MissAV extends Jav {
   }
 
   parseComments(): JavInfo['comments'] {
+    return undefined
+  }
+
+  private getLabel(...keys: string[]): Element | undefined {
+    for (const key of keys) {
+      const hit = this.labels[key]
+      if (hit)
+        return hit
+    }
     return undefined
   }
 

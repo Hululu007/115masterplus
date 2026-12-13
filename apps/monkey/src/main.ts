@@ -10,6 +10,7 @@ import OfficialPage from './pages/official'
 import { installOfficialFileCapture } from './pages/official/fileData'
 import { javLibraryWorkerPage } from './pages/javLibraryWorker'
 import { videoTokenPage } from './pages/video'
+import { initI18n } from './i18n'
 import { checkUserAgent } from './utils/checkUserAgent'
 import { debugInfo } from './utils/debugInfo'
 import { appLogger } from './utils/logger'
@@ -143,6 +144,7 @@ async function main() {
    * 2) 命中首个入口后立即返回
    */
   logger.info('开始匹配页面入口', window.location.href)
+  initI18n()
 
   for (const route of routeMatch) {
     if (globToRegex(route.match).test(window.location.href)) {
