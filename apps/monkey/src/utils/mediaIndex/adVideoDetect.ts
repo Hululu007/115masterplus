@@ -1,6 +1,6 @@
 import type { IndexedVideo, LibraryEntry } from './types'
 
-export type JunkCategory = 'web' | 'textMagnet' | 'executable' | 'adVideo' | 'emptyFolder'
+export type JunkCategory = 'web' | 'textMagnet' | 'executable' | 'adImage' | 'adVideo' | 'emptyFolder'
 export type AdVideoMatchMode = 'and' | 'or'
 
 export interface AdVideoDetectOptions {
@@ -33,7 +33,17 @@ export const JUNK_EXTENSION_GROUPS = {
   web: ['html', 'htm', 'mht', 'mhtml', 'url', 'lnk'],
   textMagnet: ['txt', 'magnet', 'torrent', 'chm'],
   executable: ['apk', 'exe', 'bat', 'cmd'],
+  adImage: ['jpg', 'jpeg', 'png', 'webp', 'gif'],
 } as const
+
+export const AD_IMAGE_SEARCH_KEYWORDS = [
+  '★★★',
+  '扫码',
+  '掃碼',
+  '18禁',
+  '最新地址',
+  '防走丢',
+] as const
 
 export const DEFAULT_LIBRARY_AD_MAX_DURATION_SEC = 90
 export const DEFAULT_LIBRARY_AD_MAX_SIZE_MB = 50
@@ -46,7 +56,8 @@ export const AD_SAFE_MAX_SIZE_MB = AD_SIZE_MAX_MB
 
 const DEFAULT_MAX_AD_DURATION_SEC = 60
 const DEFAULT_MAX_AD_SIZE_MB = 50
-const AD_KEYWORD_RE = /宣传|宣傳|广告|廣告|推广|推廣|澳门|澳門|赌场|賭場|葡京|最新地址|永久地址|防走丢|防走丟|app下载|app下載|扫码|掃碼|网址|網址|导航|導航|社区最新情报|社區最新情報|uu直播|uu美少女直播|uu线上美女|uu線上美女|20年信誉保证|20年信譽保證|信誉保证服务全球|信譽保證服務全球|激情随时看|激情隨時看|海量美女等你来选|海量美女等你來選|真实的裸聊|真實的裸聊|台妹子线上现场直播|台妹子線上現場直播|各式花式表演|哥哥快来大饱眼福|哥哥快來大飽眼福|妹妹直播|可以指挥表演|可以指揮表演|n房间的精彩直播|n房間的精彩直播|只有你想不到的刺激|美女直播|注册免费送|註冊免費送|可提款|美女荷官|成人色情游戏|成人色情遊戲|18禁游戏|18禁遊戲|星空天使|猎艳传奇|獵艷傳奇|斗罗大陆成人版|斗羅大陸成人版|鬥羅大陸成人版|斗罗H版|斗羅H版|鬥羅H版|三国志H版|三國志H版|精爆骑姬|精爆騎姬|精爆騎姫|收录美人|收錄美人|帝王恩宠|帝王恩寵/i
+const AD_KEYWORD_RE = /宣传|宣傳|广告|廣告|推广|推廣|澳门|澳門|赌场|賭場|葡京|最新地址|永久地址|防走丢|防走丟|app下载|app下載|扫码|掃碼|网址|網址|导航|導航|社区最新情报|社區最新情報|uu直播|uu美少女直播|uu线上美女|uu線上美女|20年信誉保证|20年信譽保證|信誉保证服务全球|信譽保證服務全球|激情随时看|激情隨時看|海量美女等你来选|海量美女等你來選|真实的裸聊|真實的裸聊|台妹子线上现场直播|台妹子線上現場直播|各式花式表演|哥哥快来大饱眼福|哥哥快來大飽眼福|妹妹直播|可以指挥表演|可以指揮表演|n房间的精彩直播|n房間的精彩直播|只有你想不到的刺激|美女直播|注册免费送|註冊免費送|可提款|美女荷官|成人色情游戏|成人色情遊戲|成人游戏|成人遊戲|工口\.?r18|18禁游戏|18禁遊戲|18禁手游|18禁手遊|免费18禁|免費18禁|星空天使|猎艳传奇|獵艷傳奇|斗罗大陆成人版|斗羅大陸成人版|鬥羅大陸成人版|斗罗H版|斗羅H版|鬥羅H版|三国志H版|三國志H版|精爆骑姬|精爆騎姬|精爆騎姫|收录美人|收錄美人|帝王恩宠|帝王恩寵/i
+const AD_IMAGE_EXTRA_RE = /★{3,}/
 const AD_DOMAIN_PATTERNS = [
   /(?:^|[^a-z0-9])(?:suu|uuf|uus)\d+\.com(?:[^a-z0-9]|$)/i,
   /22hy\.cc/i,
@@ -70,6 +81,26 @@ export function isExcludedNonAdShortVideoName(name: string): boolean {
 /** 判断文件名是否命中垃圾/广告视频关键词或域名模式（兼容简繁体） */
 export function hasAdVideoKeyword(name: string): boolean {
   return AD_KEYWORD_RE.test(name) || AD_DOMAIN_PATTERNS.some(pattern => pattern.test(name))
+}
+
+/** 判断后缀或文件名是否属于待检测的广告图片格式（大小写不敏感） */
+export function isAdImageExtension(suffixOrName: string): boolean {
+  const raw = suffixOrName.trim().toLowerCase()
+  if (!raw)
+    return false
+  const ext = raw.includes('.') ? raw.slice(raw.lastIndexOf('.') + 1) : raw
+  return (JUNK_EXTENSION_GROUPS.adImage as readonly string[]).includes(ext)
+}
+
+/** 判断图片文件名是否命中广告/推广特征（含关键词、域名或三星前缀） */
+export function hasAdImagePattern(name: string): boolean {
+  return hasAdVideoKeyword(name) || AD_IMAGE_EXTRA_RE.test(name)
+}
+
+/** 判断单个文件是否为命中广告/推广特征的图片文件 */
+export function isAdImageFile(name: string, suffix?: string): boolean {
+  const ext = suffix?.trim() || extractExtension(name)
+  return isAdImageExtension(ext) && hasAdImagePattern(name)
 }
 
 function clampThreshold(value: unknown, min: number, max: number, fallback: number): number {

@@ -1,11 +1,12 @@
 import type { JunkCategory, JunkFileItem } from './adVideoDetect'
 import { drive115 } from '@/utils/drive115Instance'
-import { JUNK_EXTENSION_GROUPS } from './adVideoDetect'
+import { AD_IMAGE_SEARCH_KEYWORDS, isAdImageFile, JUNK_EXTENSION_GROUPS } from './adVideoDetect'
 import { PROTECTED_FOLDER_NAMES } from './protectedFolders'
 
 export {
   AD_DURATION_MAX_SEC,
   AD_DURATION_MIN_SEC,
+  AD_IMAGE_SEARCH_KEYWORDS,
   AD_SAFE_MAX_SIZE_MB,
   AD_SIZE_MAX_MB,
   AD_SIZE_MIN_MB,
@@ -15,6 +16,9 @@ export {
   DEFAULT_LIBRARY_AD_MAX_DURATION_SEC,
   DEFAULT_LIBRARY_AD_MAX_SIZE_MB,
   detectAdVideos,
+  hasAdImagePattern,
+  isAdImageExtension,
+  isAdImageFile,
   isAdLibraryEntry,
   isAdVideo,
   JUNK_EXTENSION_GROUPS,
@@ -45,6 +49,8 @@ function classifyExtension(suffix: string): JunkCategory {
     return 'web'
   if ((JUNK_EXTENSION_GROUPS.executable as readonly string[]).includes(lower))
     return 'executable'
+  if ((JUNK_EXTENSION_GROUPS.adImage as readonly string[]).includes(lower))
+    return 'adImage'
   return 'textMagnet'
 }
 
@@ -342,6 +348,7 @@ export async function scanDriveJunkFiles(options: {
   rootCid?: string
   suffixes: string[]
   includeMagnetSearch?: boolean
+  includeAdImages?: boolean
   includeEmptyFolders?: boolean
   emptyFolderRootCids?: string[]
   excludedFids?: ReadonlySet<string>
@@ -368,6 +375,7 @@ export async function scanDriveJunkFiles(options: {
 
   const totalSuffixes = suffixes.length
     + (options.includeMagnetSearch ? 1 : 0)
+    + (options.includeAdImages ? AD_IMAGE_SEARCH_KEYWORDS.length : 0)
     + (options.includeEmptyFolders ? 1 : 0)
   const byFid = new Map<string, JunkFileItem>()
   let scannedSuffixes = 0
@@ -558,6 +566,96 @@ export async function scanDriveJunkFiles(options: {
       currentLabel: 'magnet 搜索',
       found: byFid.size,
     })
+  }
+
+  if (options.includeAdImages) {
+    for (const keyword of AD_IMAGE_SEARCH_KEYWORDS) {
+      throwIfAborted(options.signal)
+      let offset = 0
+      let keywordSucceeded = false
+
+      try {
+        const seenRawFids = new Set<string>()
+        while (true) {
+          throwIfAborted(options.signal)
+
+          const res = await api.searchFiles(
+            {
+              aid: 1,
+              cid: rootCid,
+              search_value: keyword,
+              offset,
+              limit: PAGE_LIMIT,
+              fc: 2,
+              show_dir: 0,
+              format: 'json',
+            },
+            options.signal,
+          )
+
+          const list = Array.isArray(res.data) ? res.data : []
+          const pageAdded: JunkFileItem[] = []
+          let sawNewRawFid = false
+
+          for (const raw of list) {
+            const rawFid = extractRawFid(raw)
+            if (rawFid && !seenRawFids.has(rawFid)) {
+              seenRawFids.add(rawFid)
+              sawNewRawFid = true
+            }
+
+            const rawItem = raw as RawJunkDriveItem
+            const rawName = typeof rawItem.n === 'string' ? rawItem.n : ''
+            if (!isAdImageFile(rawName, rawItem.ico))
+              continue
+
+            const mapped = toJunkFileItem(raw, 'adImage', '广告/推广图片（命中文件名特征）')
+            if (mapped && !byFid.has(mapped.fid) && !isExcludedJunkItem(mapped, options.excludedFids, options.excludedCids)) {
+              byFid.set(mapped.fid, mapped)
+              pageAdded.push(mapped)
+            }
+          }
+
+          if (pageAdded.length > 0)
+            options.onBatch?.(pageAdded)
+
+          keywordSucceeded = true
+
+          if (list.length < PAGE_LIMIT || (list.length > 0 && !sawNewRawFid))
+            break
+
+          options.onProgress?.({
+            scannedSuffixes,
+            totalSuffixes,
+            currentLabel: `广告图片 (${keyword})`,
+            found: byFid.size,
+          })
+
+          offset += PAGE_LIMIT
+          await delayWithAbort(pageDelayMs, options.signal)
+        }
+      }
+      catch (error) {
+        if (isAbortLikeError(error, options.signal))
+          throw error
+        if (firstError === undefined)
+          firstError = error
+      }
+
+      if (keywordSucceeded)
+        succeededTasks += 1
+
+      scannedSuffixes += 1
+      options.onProgress?.({
+        scannedSuffixes,
+        totalSuffixes,
+        currentLabel: `广告图片 (${keyword})`,
+        found: byFid.size,
+      })
+
+      if (scannedSuffixes < totalSuffixes)
+        await delayWithAbort(pageDelayMs, options.signal)
+    }
   }
 
   if (options.includeEmptyFolders) {

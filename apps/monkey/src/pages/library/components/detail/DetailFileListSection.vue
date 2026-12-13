@@ -3,7 +3,7 @@
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="text-base-content text-base font-semibold">
-          {{ isCollection ? `合集视频列表 (${displayedFiles.length})` : isEpisodeEntry ? `剧集选集 (${displayedFiles.length})` : `网盘文件版本 (${displayedFiles.length})` }}
+          {{ isCollection ? `合集视频列表 (${displayedFiles.length})` : isEpisodeEntry ? `剧集选集 (${displayedFiles.length})` : isManualMultiPartActive ? `多集视频 (${displayedFiles.length})` : `网盘文件版本 (${displayedFiles.length})` }}
         </h2>
         <template v-if="!isCollection && entry.files.length > 1">
           <span
@@ -18,6 +18,17 @@
           >
             {{ seasonSummaryLabel }}
           </span>
+          <template v-else-if="isManualMultiPartActive">
+            <span class="badge badge-info badge-soft badge-xs rounded-full">
+              已指定多集 ({{ multiPartSplit.confirmed.length }} 集)
+            </span>
+            <span
+              v-if="unconfirmedMultiPartFidSet.size > 0"
+              class="badge badge-warning badge-soft badge-xs rounded-full"
+            >
+              新增 {{ unconfirmedMultiPartFidSet.size }} 个未归入
+            </span>
+          </template>
           <span
             v-else
             class="badge badge-warning badge-soft badge-xs rounded-full"
@@ -25,7 +36,7 @@
             多源版本
           </span>
           <span
-            v-if="isDetailMultiPart && !isEpisodeEntry"
+            v-if="isDetailMultiPart && !isEpisodeEntry && !isManualMultiPartActive"
             class="badge badge-warning badge-outline badge-xs rounded-full"
           >
             疑似分段 (CD1/CD2)
@@ -55,7 +66,28 @@
       </div>
       <div v-else-if="entry.files.length > 1" class="flex items-center gap-1.5">
         <Button
-          v-if="!isEpisodeEntry"
+          v-if="!isEpisodeEntry && !isManualMultiPartActive && !hasExactSha1Duplicate"
+          size="xs"
+          variant="soft"
+          color="info"
+          class="rounded-full"
+          title="将当前文件列表锁定为多集视频，后续不再视为多源重复；新增文件不会自动混入"
+          @click="handleMarkAsMultiPart"
+        >
+          指定为多集
+        </Button>
+        <Button
+          v-if="isManualMultiPartActive"
+          size="xs"
+          variant="ghost"
+          class="rounded-full"
+          title="取消多集锁定，恢复按多源版本识别"
+          @click="handleClearMultiPart"
+        >
+          取消多集
+        </Button>
+        <Button
+          v-if="!isEpisodeEntry && !isFullyConfirmedMultiPart"
           size="xs"
           variant="soft"
           color="secondary"
@@ -68,7 +100,7 @@
           <span>{{ syncingMarkers ? '同步中...' : '同步打点' }}</span>
         </Button>
         <Button
-          v-if="!isEpisodeEntry || hasExactSha1Duplicate"
+          v-if="(!isEpisodeEntry && !isFullyConfirmedMultiPart) || hasExactSha1Duplicate"
           size="xs"
           :variant="dedupeMode ? 'soft' : 'ghost'"
           :color="dedupeMode ? 'primary' : 'default'"
@@ -152,6 +184,12 @@
                 {{ getFileUncensoredBadge(row.file.name)!.shortLabel }}
               </span>
               <span
+                v-if="unconfirmedMultiPartFidSet.has(row.file.fid)"
+                class="badge badge-warning badge-soft badge-xs rounded-full"
+              >
+                新增 · 未归入多集
+              </span>
+              <span
                 v-if="dedupeMode && dedupeScoreByFid.get(row.file.fid)?.recommendedKeep"
                 class="badge badge-success badge-soft badge-xs rounded-full"
               >
@@ -181,6 +219,17 @@
           </div>
         </div>
         <div class="flex shrink-0 items-center gap-1.5">
+          <Button
+            v-if="unconfirmedMultiPartFidSet.has(row.file.fid)"
+            color="info"
+            variant="soft"
+            size="sm"
+            class="rounded-full px-3 text-xs"
+            title="将该新增文件加入已锁定的多集视频列表"
+            @click.stop="handleAppendToMultiPart(row.file)"
+          >
+            加入多集
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -292,6 +341,7 @@ import {
   isSuspectedMultiPartGroup,
   safeDeleteFiles,
   scoreEntryFilesForDedupe,
+  splitMultiPartFiles,
 } from '@/utils/mediaIndex'
 import { sortAndGroupEpisodeFiles } from './episodeGrouping'
 
@@ -370,6 +420,48 @@ const isEpisodeEntry = computed(() =>
   props.entry.kind === 'tv' || isSameFolderEpisodeGroup(props.entry.files),
 )
 
+const confirmedMultiPartFids = computed(() =>
+  props.isCollection ? null : (store.manualMultiPartMap[props.entry.mediaKey] ?? null),
+)
+
+const multiPartSplit = computed(() =>
+  splitMultiPartFiles(props.displayedFiles, confirmedMultiPartFids.value),
+)
+
+const isManualMultiPartActive = computed(() =>
+  !props.isCollection && !isEpisodeEntry.value && multiPartSplit.value.confirmed.length >= 2,
+)
+
+const unconfirmedMultiPartFidSet = computed(() =>
+  new Set(isManualMultiPartActive.value ? multiPartSplit.value.unconfirmed.map(f => f.fid) : []),
+)
+
+const isFullyConfirmedMultiPart = computed(() =>
+  isManualMultiPartActive.value
+  && unconfirmedMultiPartFidSet.value.size === 0
+  && !hasExactSha1Duplicate.value,
+)
+
+function handleMarkAsMultiPart() {
+  const fids = props.entry.files.map(file => file.fid)
+  if (fids.length < 2)
+    return
+  store.setManualMultiPart(props.entry.mediaKey, fids)
+  dedupeMode.value = false
+  deleteFileFids.value = new Set()
+  toast.success(`已将当前 ${fids.length} 个视频指定为多集，后续新增文件不会自动混入`)
+}
+
+function handleClearMultiPart() {
+  store.clearManualMultiPart(props.entry.mediaKey)
+  toast.info('已取消多集指定，恢复按多源版本识别')
+}
+
+function handleAppendToMultiPart(file: LibraryFileItem) {
+  store.addFidsToManualMultiPart(props.entry.mediaKey, [file.fid])
+  toast.success(`已将「${file.name}」加入多集列表`)
+}
+
 const selectedSeasonKey = shallowRef<string>('all')
 
 watch(() => props.entry.mediaKey, () => {
@@ -399,6 +491,18 @@ const visibleRows = computed(() => {
         return targetGroup.items.map(item => ({ file: item.file, label: item.label }))
     }
     return grouping.groups.flatMap(g => g.items.map(item => ({ file: item.file, label: item.label })))
+  }
+  if (isManualMultiPartActive.value) {
+    return [
+      ...multiPartSplit.value.confirmed.map((file, index) => ({
+        file,
+        label: `第 ${index + 1} 集`,
+      })),
+      ...multiPartSplit.value.unconfirmed.map(file => ({
+        file,
+        label: '待确认',
+      })),
+    ]
   }
   return props.displayedFiles.map((file, index) => ({
     file,

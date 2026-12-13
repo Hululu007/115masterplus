@@ -706,5 +706,30 @@ describe('deduplicator', () => {
       expect(detailScored[0]?.recommendedKeep).toBe(true)
       expect(detailScored[0]?.keepReasons[0]).toBe('最新入库')
     })
+
+    it('skips avNumber duplicate group when all fids are confirmed as multi-part, and re-flags if a new fid appears', () => {
+      const p1 = makeVideo({ fid: 'mp1', cid: 'c1', pickCode: 'pc1', sha1: 's1', avNumber: 'SSIS-777', name: 'SSIS-777-partA.mp4', size: 2_000_000_000 })
+      const p2 = makeVideo({ fid: 'mp2', cid: 'c2', pickCode: 'pc2', sha1: 's2', avNumber: 'SSIS-777', name: 'SSIS-777-partB.mp4', size: 2_100_000_000 })
+      const p3 = makeVideo({ fid: 'mp3', cid: 'c3', pickCode: 'pc3', sha1: 's3', avNumber: 'SSIS-777', name: 'SSIS-777-new.mp4', size: 2_200_000_000 })
+      const manualMultiPartMap = { 'jav:SSIS777': ['mp1', 'mp2'] }
+
+      const confirmedOnly = analyzeDuplicateGroups(
+        [p1, p2],
+        [makeEntry('jav:SSIS777', [p1, p2])],
+        undefined,
+        { manualMultiPartMap },
+      )
+      expect(confirmedOnly).toHaveLength(0)
+
+      const withNewFile = analyzeDuplicateGroups(
+        [p1, p2, p3],
+        [makeEntry('jav:SSIS777', [p1, p2, p3])],
+        undefined,
+        { manualMultiPartMap },
+      )
+      expect(withNewFile).toHaveLength(1)
+      expect(withNewFile[0]?.kind).toBe('avNumber')
+      expect(withNewFile[0]?.files.map(f => f.fid).sort()).toEqual(['mp1', 'mp2', 'mp3'])
+    })
   })
 })

@@ -1,4 +1,5 @@
 import type { DuplicateGroup } from './deduplicator'
+import type { ManualMultiPartMap } from './multiPartStore'
 import type {
   CollectionCustomMeta,
   IndexedVideo,
@@ -33,6 +34,7 @@ export type LibraryComputeRequest
       videos: IndexedVideo[]
       entries: LibraryEntry[]
       markerDocs: Record<string, MarkerDoc>
+      manualMultiPartMap?: ManualMultiPartMap
     }
 
 export type LibraryComputeResponse

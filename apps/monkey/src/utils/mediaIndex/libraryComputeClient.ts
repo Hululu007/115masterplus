@@ -5,6 +5,7 @@ import type {
   LibraryComputeResponse,
   SerializableAggregateOptions,
 } from './libraryCompute.protocol'
+import type { ManualMultiPartMap } from './multiPartStore'
 import type {
   CollectionCustomMeta,
   IndexedVideo,
@@ -230,12 +231,21 @@ export async function aggregateLibraryEntriesAsync(
   return aggregateLibraryEntries(videos, metaMap, markerDocs, options)
 }
 
+function toPlainManualMultiPartMap(map?: ManualMultiPartMap): ManualMultiPartMap | undefined {
+  if (!map)
+    return undefined
+  const out: ManualMultiPartMap = {}
+  for (const [key, fids] of Object.entries(map))
+    out[key] = [...fids]
+  return out
+}
+
 /** 优先在 Inline Web Worker 中分析重复影片，不可用时回退主线程分片分析 */
 export async function analyzeDuplicateGroupsInWorker(
   videos: IndexedVideo[],
   entries: LibraryEntry[],
   markerDocs: Record<string, MarkerDoc>,
-  options: { chunkSize?: number, signal?: AbortSignal } = {},
+  options: { chunkSize?: number, signal?: AbortSignal, manualMultiPartMap?: ManualMultiPartMap } = {},
 ): Promise<DuplicateGroup[]> {
   const signal = options.signal
   if (signal?.aborted)
@@ -245,6 +255,7 @@ export async function analyzeDuplicateGroupsInWorker(
     const worker = await getReadyWorker(signal)
     if (worker) {
       try {
+        const plainMultiPartMap = toPlainManualMultiPartMap(options.manualMultiPartMap)
         const response = await sendWorkerRequest(
           worker,
           {
@@ -253,6 +264,7 @@ export async function analyzeDuplicateGroupsInWorker(
             videos: videos.map(video => toRaw(video)),
             entries: entries.map(entry => toRaw(entry)),
             markerDocs: toPlainMarkerDocs(markerDocs),
+            ...(plainMultiPartMap ? { manualMultiPartMap: plainMultiPartMap } : {}),
           },
           { signal, timeoutMs: WORKER_TASK_TIMEOUT_MS },
         )

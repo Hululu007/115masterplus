@@ -51,6 +51,8 @@ export function isExplicitAdDuplicateGroup(
 }
 
 const BYTES_PER_GB = 1024 * 1024 * 1024
+const MTIME_SCORE_EPOCH_SEC = 1_577_836_800
+const SECONDS_PER_MONTH = 30 * 86400
 
 /** 智能保留的理想体积区间：1GB ≤ size ≤ 8GB 优先保留，过小或过大优先删除 */
 export const KEEP_SIZE_MIN_BYTES = 1 * BYTES_PER_GB
@@ -284,16 +286,23 @@ export function scoreFileForKeep(
     reasons.push('1080P 分辨率标记')
   }
 
-  if (file.size >= KEEP_SIZE_MIN_BYTES && file.size <= KEEP_SIZE_MAX_BYTES) {
-    parts.push(400)
-    reasons.push('体积适中（1–8GB）')
+  if (file.size > 0) {
+    const distance = sizeBandDistance(file.size)
+    const sizeBandScore = Math.max(0, Math.round(400 - distance * 200))
+    if (sizeBandScore > 0)
+      parts.push(sizeBandScore)
+    if (distance === 0)
+      reasons.push('体积适中（1–8GB）')
   }
 
   if (file.duration > 0)
     parts.push(Math.round(Math.min(file.duration / 60, 240) * 0.5))
 
-  if (file.mtime > 0)
-    parts.push(Math.round(Math.min(file.mtime / 1e9, 10)))
+  if (file.mtime > 0) {
+    const mtimeSec = file.mtime > 1e12 ? file.mtime / 1000 : file.mtime
+    const monthsSinceEpoch = Math.max(0, (mtimeSec - MTIME_SCORE_EPOCH_SEC) / SECONDS_PER_MONTH)
+    parts.push(Math.round(Math.min(monthsSinceEpoch, 120)))
+  }
 
   return {
     score: parts.reduce((sum, n) => sum + n, 0),

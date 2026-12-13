@@ -16,6 +16,7 @@ import type {
   LibraryIndex,
   LibraryView,
   ManualCollection,
+  ManualMultiPartMap,
   MediaPlaylist,
   MediaPlaylistItem,
   NonJunkWhitelistState,
@@ -69,6 +70,7 @@ import {
   isLtxFileName,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
   MANUAL_COLLECTIONS_STORAGE_KEY,
+  MANUAL_MULTI_PART_STORAGE_KEY,
   MEDIA_PLAYLISTS_STORAGE_KEY,
   needsCinemaFolderFallback,
   needsCinemaMetaEnrichment,
@@ -89,6 +91,7 @@ import {
   sanitizeCollectionCustomMeta,
   sanitizeManualAvBindings,
   sanitizeManualCollections,
+  sanitizeManualMultiPartMap,
   sanitizeMediaPlaylists,
   sanitizeNonJunkWhitelist,
   sanitizeWatchHistory,
@@ -204,6 +207,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const sanitizedManualBindings = sanitizeManualAvBindings(manualAvBindings.value)
   if (JSON.stringify(sanitizedManualBindings) !== JSON.stringify(manualAvBindings.value))
     manualAvBindings.value = sanitizedManualBindings
+  const manualMultiPartMap = useStorage<ManualMultiPartMap>(MANUAL_MULTI_PART_STORAGE_KEY, {})
+  const sanitizedManualMultiPart = sanitizeManualMultiPartMap(manualMultiPartMap.value)
+  if (JSON.stringify(sanitizedManualMultiPart) !== JSON.stringify(manualMultiPartMap.value))
+    manualMultiPartMap.value = sanitizedManualMultiPart
   const customActorMerges = useStorage<CustomActorMergeGroup[]>(ACTOR_MERGE_GROUPS_STORAGE_KEY, [])
   const sanitizedActorMerges = sanitizeActorMergeGroups(customActorMerges.value)
   if (JSON.stringify(sanitizedActorMerges) !== JSON.stringify(customActorMerges.value))
@@ -391,7 +398,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
         videos.value,
         entries.value,
         markerDocs.value,
-        { chunkSize: 200, signal: controller.signal },
+        { chunkSize: 200, signal: controller.signal, manualMultiPartMap: manualMultiPartMap.value },
       )
       if (controller.signal.aborted)
         return duplicateGroups.value
@@ -1672,6 +1679,59 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     manualAvBindings,
     getManualAvBinding,
     resetManualMatch,
+    manualMultiPartMap,
+    setManualMultiPart: (mediaKey: string, fids: string[]) => {
+      const normalizedKey = mediaKey.trim()
+      if (!normalizedKey)
+        return
+      const next: ManualMultiPartMap = { ...manualMultiPartMap.value }
+      const uniqueFids = Array.from(new Set(fids.map(f => f.trim()).filter(Boolean)))
+      if (uniqueFids.length < 2)
+        delete next[normalizedKey]
+      else
+        next[normalizedKey] = uniqueFids
+      manualMultiPartMap.value = sanitizeManualMultiPartMap(next)
+      duplicateStale.value = true
+      if (uniqueFids.length >= 2 && duplicateGroups.value.length > 0) {
+        const confirmedSet = new Set(uniqueFids)
+        duplicateGroups.value = duplicateGroups.value.filter(group =>
+          group.kind === 'sha1'
+          || group.mediaKey !== normalizedKey
+          || !group.files.every(file => confirmedSet.has(file.fid)),
+        )
+      }
+    },
+    addFidsToManualMultiPart: (mediaKey: string, fids: string[]) => {
+      const normalizedKey = mediaKey.trim()
+      if (!normalizedKey)
+        return
+      const existing = manualMultiPartMap.value[normalizedKey] ?? []
+      const merged = Array.from(new Set([...existing, ...fids.map(f => f.trim()).filter(Boolean)]))
+      if (merged.length < 2)
+        return
+      manualMultiPartMap.value = sanitizeManualMultiPartMap({
+        ...manualMultiPartMap.value,
+        [normalizedKey]: merged,
+      })
+      duplicateStale.value = true
+      if (duplicateGroups.value.length > 0) {
+        const confirmedSet = new Set(merged)
+        duplicateGroups.value = duplicateGroups.value.filter(group =>
+          group.kind === 'sha1'
+          || group.mediaKey !== normalizedKey
+          || !group.files.every(file => confirmedSet.has(file.fid)),
+        )
+      }
+    },
+    clearManualMultiPart: (mediaKey: string) => {
+      const normalizedKey = mediaKey.trim()
+      if (!normalizedKey || !manualMultiPartMap.value[normalizedKey])
+        return
+      const next: ManualMultiPartMap = { ...manualMultiPartMap.value }
+      delete next[normalizedKey]
+      manualMultiPartMap.value = next
+      duplicateStale.value = true
+    },
     startBackgroundScrape,
     pauseBackgroundScrape,
     resumeBackgroundScrape,

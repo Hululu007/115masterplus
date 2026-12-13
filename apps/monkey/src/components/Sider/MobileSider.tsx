@@ -5,7 +5,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { useToast } from '@/components'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
-import { buildNativeFolderUrl } from '@/utils/userSettings'
 import SiderMenuButton from './SiderMenuButton'
 import SiderVersionBadge from './SiderVersionBadge'
 
@@ -101,17 +100,6 @@ const MobileSider = defineComponent({
               >
                 <Icon class="text-lg" name={I.PLUS} />
                 <span>新建栏目 / 片单</span>
-              </Button>
-              <Button
-                variant="ghost"
-                class="hover:bg-base-content/5 text-base-content/75 hover:text-base-content justify-start gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors"
-                onClick={() => {
-                  window.location.href = buildNativeFolderUrl('0')
-                }}
-                title="返回 115 原生网盘界面"
-              >
-                <Icon class="text-lg" name={I.LEFT} />
-                <span>返回原生 115</span>
               </Button>
               <div class="flex items-center justify-between">
                 <SiderMenuButton beforeOpen={prepare} />

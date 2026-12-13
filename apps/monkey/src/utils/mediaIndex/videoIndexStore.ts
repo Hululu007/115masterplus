@@ -12,7 +12,7 @@ const POSTER_THUMB_STORE_NAME = 'library_poster_thumb_v1'
 const SCRAPE_MISS_STORE_NAME = 'library_scrape_miss_v1'
 const CUSTOM_MEDIA_STORE_NAME = 'library_custom_media_v1'
 export const DEFAULT_SCRAPE_MISS_TTL_MS = 7 * 24 * 60 * 60 * 1000
-export const SCRAPE_MISS_RULE_VERSION = 2
+export const SCRAPE_MISS_RULE_VERSION = 3
 
 export interface ScrapeMissEntry {
   avNumber: string

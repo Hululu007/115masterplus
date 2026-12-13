@@ -1,5 +1,5 @@
 import type { MarkerDoc } from '@/utils/markers/types'
-import type { DuplicateGroup, IndexedVideo, LibraryEntry } from '@/utils/mediaIndex'
+import type { DuplicateGroup, IndexedVideo, LibraryEntry, ManualMultiPartMap } from '@/utils/mediaIndex'
 import { analyzeDuplicateGroups } from '@/utils/mediaIndex'
 
 /**
@@ -9,6 +9,7 @@ export function analyzeActorDuplicateGroups(
   actorEntries: LibraryEntry[],
   allVideos: IndexedVideo[],
   markerDocs?: Record<string, MarkerDoc>,
+  manualMultiPartMap?: ManualMultiPartMap,
 ): DuplicateGroup[] {
   if (actorEntries.length === 0)
     return []
@@ -25,5 +26,5 @@ export function analyzeActorDuplicateGroups(
   if (scopedVideos.length < 2)
     return []
 
-  return analyzeDuplicateGroups(scopedVideos, actorEntries, markerDocs)
+  return analyzeDuplicateGroups(scopedVideos, actorEntries, markerDocs, { manualMultiPartMap })
 }

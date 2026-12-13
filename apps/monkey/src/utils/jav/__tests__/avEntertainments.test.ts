@@ -2,6 +2,7 @@
 
 import type { JavInfo } from '../jav'
 import { describe, expect, it } from 'vitest'
+import { detectFileUncensoredKind } from '@/utils/mediaIndex/uncensoredDetector'
 import { AVEntertainments, isAvEntertainmentsAvNumber } from '../avEntertainments'
 import { JAV_SOURCE } from '../jav'
 import { mergeJavInfo } from '../loadInfo'
@@ -77,9 +78,11 @@ const SAMPLE_DETAIL_HTML = `
 describe('aVEntertainments', () => {
   it('recognizes uncensored AVEntertainments series prefixes', () => {
     expect(isAvEntertainmentsAvNumber('MCBD-16')).toBe(true)
+    expect(isAvEntertainmentsAvNumber('MKD-S64')).toBe(true)
     expect(isAvEntertainmentsAvNumber('CWPBD-100')).toBe(true)
     expect(isAvEntertainmentsAvNumber('SKYHD-001')).toBe(true)
     expect(isAvEntertainmentsAvNumber('HEYZO-1234')).toBe(true)
+    expect(detectFileUncensoredKind('MKD-S64.mpg', { externalId: 'MKD-S64' })).toBe('native')
 
     expect(isAvEntertainmentsAvNumber('SSIS-001')).toBe(false)
     expect(isAvEntertainmentsAvNumber('FC2-PPV-123456')).toBe(false)

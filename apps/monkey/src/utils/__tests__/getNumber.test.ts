@@ -223,4 +223,21 @@ describe('getNumber', () => {
     expect(getAvNumber('rh2048.com@heyzo_hd_2556_full.mp4')).toBe('HEYZO-2556')
     expect(getAvNumber('heyzo-hd-2556')).toBe('HEYZO-2556')
   })
+
+  it('正确识别无码 S 系列编号（如 MKD-S64 / MKBD-S120）', () => {
+    expect(getAvNumber('MKD-S64.mpg')).toBe('MKD-S64')
+    expect(getAvNumber('MKD-S103.mpg')).toBe('MKD-S103')
+    expect(getAvNumber('MKBD-S120.mp4')).toBe('MKBD-S120')
+    expect(getAvNumber('MKD_S64.mkv')).toBe('MKD-S64')
+    expect(getAvNumber('LAFBD-S08.mp4')).toBe('LAFBD-S08')
+  })
+
+  it('英文标题中的空格数字词（如 Girl 59）不抢占后方明确分隔符番号（如 LAFBD-59）', () => {
+    expect(
+      getAvNumber('LaForet Girl 59 (LAFBD-59) 16 Actresses The Best Final 180mins [1080p].mp4'),
+    ).toBe('LAFBD-59')
+    expect(getAvNumber('Catwalk Poison 100 (CWPBD-100) [1080p].mp4')).toBe('CWPBD-100')
+    expect(getAvNumber('Merci Beaucoup 16 (MCBD-16) 180mins.mp4')).toBe('MCBD-16')
+    expect(getAvNumber('Part 01 [SSIS-001].mp4')).toBe('SSIS-001')
+  })
 })

@@ -16,6 +16,10 @@
             <span>安装包 / 脚本（{{ JUNK_EXTENSION_GROUPS.executable.join(', ') }}）</span>
           </label>
           <label class="flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]">
+            <input v-model="scanCategories.adImage" type="checkbox" class="checkbox checkbox-xs">
+            <span>广告图片（{{ JUNK_EXTENSION_GROUPS.adImage.join(', ') }} · 仅匹配广告特征）</span>
+          </label>
+          <label class="flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]">
             <input v-model="scanCategories.adVideo" type="checkbox" class="checkbox checkbox-xs">
             <span>疑似广告短视频（本地索引）</span>
           </label>
@@ -478,6 +482,7 @@ import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import {
   AD_DURATION_MAX_SEC,
   AD_DURATION_MIN_SEC,
+  AD_IMAGE_SEARCH_KEYWORDS,
   AD_SIZE_MAX_MB,
   AD_SIZE_MIN_MB,
   clampAdMaxDurationSec,
@@ -510,6 +515,7 @@ const scanCategories = reactive({
   web: true,
   textMagnet: true,
   executable: true,
+  adImage: true,
   adVideo: true,
   emptyFolder: true,
 })
@@ -648,6 +654,7 @@ watch(allJunkItems, (items) => {
 
 const junkCategoryTabs = computed(() => [
   { value: 'all' as const, label: '全部', count: allJunkItems.value.length },
+  { value: 'adImage' as const, label: '广告图片', count: allJunkItems.value.filter(i => i.category === 'adImage').length },
   { value: 'adVideo' as const, label: '疑似广告视频', count: allJunkItems.value.filter(i => i.category === 'adVideo').length },
   { value: 'web' as const, label: '网页/快捷方式', count: allJunkItems.value.filter(i => i.category === 'web').length },
   { value: 'textMagnet' as const, label: '文本/磁力/种子', count: allJunkItems.value.filter(i => i.category === 'textMagnet').length },
@@ -729,6 +736,8 @@ watch(
 )
 
 function junkCategoryLabel(cat: JunkCategory): string {
+  if (cat === 'adImage')
+    return '广告图片'
   if (cat === 'adVideo')
     return '广告短视频'
   if (cat === 'web')
@@ -851,7 +860,7 @@ async function startJunkScan() {
   if (scanCategories.executable)
     suffixes.push(...JUNK_EXTENSION_GROUPS.executable)
 
-  if (suffixes.length === 0 && !scanCategories.emptyFolder) {
+  if (suffixes.length === 0 && !scanCategories.adImage && !scanCategories.emptyFolder) {
     toast.info('已刷新本地疑似广告短视频列表（如需扫描网盘文件或空文件夹请勾选对应类型）')
     return
   }
@@ -865,6 +874,7 @@ async function startJunkScan() {
   junkScanProgress.scannedSuffixes = 0
   junkScanProgress.totalSuffixes = suffixes.length
     + (scanCategories.textMagnet ? 1 : 0)
+    + (scanCategories.adImage ? AD_IMAGE_SEARCH_KEYWORDS.length : 0)
     + (scanCategories.emptyFolder ? 1 : 0)
   junkScanProgress.currentLabel = ''
   junkScanProgress.found = 0
@@ -874,6 +884,7 @@ async function startJunkScan() {
     const items = await scanDriveJunkFiles({
       suffixes,
       includeMagnetSearch: scanCategories.textMagnet,
+      includeAdImages: scanCategories.adImage,
       includeEmptyFolders: scanCategories.emptyFolder,
       ...(emptyFolderRootCids.length > 0 ? { emptyFolderRootCids } : {}),
       excludedFids: store.nonJunkFidSet,

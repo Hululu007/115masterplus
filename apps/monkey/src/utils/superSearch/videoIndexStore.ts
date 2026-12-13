@@ -8,7 +8,7 @@ import { parseMediaIdentity } from '@/utils/mediaIdentity'
 
 const VIDEO_INDEX_STORE_NAME = 'video_index_v1'
 const SNAPSHOT_KEY = 'snapshot'
-export const AV_NUMBER_RULE_VERSION = 5
+export const AV_NUMBER_RULE_VERSION = 6
 
 /**
  * 网盘视频索引持久化存储

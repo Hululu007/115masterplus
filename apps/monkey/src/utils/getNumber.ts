@@ -5,15 +5,19 @@ const logger = appLogger.sub('GetNumber')
 interface AvNumberPattern {
   pattern: RegExp
   format: (match: RegExpMatchArray) => string
+  weak?: boolean
 }
 
 interface AvNumberMatch {
   index: number
   match: RegExpMatchArray
   format: AvNumberPattern['format']
+  weak?: boolean
 }
 
 const STANDARD_SEPARATOR = String.raw`[-_.\s]+`
+const STRICT_SEPARATOR = String.raw`[-_.]+`
+const SPACE_SEPARATOR = String.raw`\s+`
 const STANDARD_SUFFIX = String.raw`(?:[-_\s]?(?:uncensored|mp4|hhb|uc|ch|ver|[a-z]))?`
 
 /** 去掉恢复工具插入到粘连番号中的多余前导零，同时保留三位正式编号。 */
@@ -74,6 +78,10 @@ const AV_NUMBER_PATTERNS: AvNumberPattern[] = [
     },
   },
   {
+    pattern: /(?<![a-z0-9])(mkbd|mkb|mkd|lafbd|laf|cwpbd|cwp|smbd|smd|s2mbd|s2m|mcbd|mcd|kibd|kid|skyhd|sky|drgbd|drg|cw3d2dbd|cw3d2d|red|pt|bt)[-_\s]*s(\d{2,4})(?![a-z0-9])/i,
+    format: match => `${match[1]!.toUpperCase()}-S${match[2]}`,
+  },
+  {
     pattern: /(?<!\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(\d{2})([\s_-]+)(\d{2,3})(?!\d)/,
     format: (match) => {
       const sep = match[4]!.includes('-') && !match[4]!.includes('_') ? '-' : '_'
@@ -120,14 +128,14 @@ const AV_NUMBER_PATTERNS: AvNumberPattern[] = [
   },
   {
     pattern: new RegExp(
-      String.raw`(?<![a-z0-9])([a-z]{6,12})${STANDARD_SEPARATOR}(\d{2,5})${STANDARD_SUFFIX}(?![a-z0-9])`,
+      String.raw`(?<![a-z0-9])([a-z]{6,12})${STRICT_SEPARATOR}(\d{2,5})${STANDARD_SUFFIX}(?![a-z0-9])`,
       'i',
     ),
     format: match => `${match[1]!.toUpperCase()}-${match[2]}`,
   },
   {
     pattern: new RegExp(
-      String.raw`(?<![a-z0-9])([a-z]{2,5})${STANDARD_SEPARATOR}(\d{2,5})${STANDARD_SUFFIX}(?![a-z0-9])`,
+      String.raw`(?<![a-z0-9])([a-z]{2,5})${STRICT_SEPARATOR}(\d{2,5})${STANDARD_SUFFIX}(?![a-z0-9])`,
       'i',
     ),
     format: match => `${match[1]!.toUpperCase()}-${match[2]}`,
@@ -138,6 +146,22 @@ const AV_NUMBER_PATTERNS: AvNumberPattern[] = [
       'i',
     ),
     format: match => `${match[1]!.toUpperCase()}-${normalizeCompactDigits(match[2]!)}`,
+  },
+  {
+    pattern: new RegExp(
+      String.raw`(?<![a-z0-9])([a-z]{6,12})${SPACE_SEPARATOR}(\d{2,5})${STANDARD_SUFFIX}(?![a-z0-9])`,
+      'i',
+    ),
+    format: match => `${match[1]!.toUpperCase()}-${match[2]}`,
+    weak: true,
+  },
+  {
+    pattern: new RegExp(
+      String.raw`(?<![a-z0-9])([a-z]{2,5})${SPACE_SEPARATOR}(\d{2,5})${STANDARD_SUFFIX}(?![a-z0-9])`,
+      'i',
+    ),
+    format: match => `${match[1]!.toUpperCase()}-${match[2]}`,
+    weak: true,
   },
 ]
 
@@ -156,14 +180,25 @@ function findAvNumberMatch(cleanName: string): AvNumberMatch | undefined {
   logger.info('开始定位最靠前番号候选', cleanName)
 
   let bestMatch: AvNumberMatch | undefined
-  AV_NUMBER_PATTERNS.forEach(({ pattern, format }) => {
+  AV_NUMBER_PATTERNS.forEach(({ pattern, format, weak }) => {
     /** 1.1 正则均不带 global 标记，每次 exec 都从文件名开头独立查找。 */
     const match = pattern.exec(cleanName)
     if (!match || match.index === undefined)
       return
-    if (!bestMatch || match.index < bestMatch.index) {
-      bestMatch = { index: match.index, match, format }
+    if (!bestMatch) {
+      bestMatch = { index: match.index, match, format, weak }
+      return
     }
+    const bestWeak = Boolean(bestMatch.weak)
+    const currWeak = Boolean(weak)
+    if (bestWeak && !currWeak) {
+      bestMatch = { index: match.index, match, format, weak }
+      return
+    }
+    if (!bestWeak && currWeak)
+      return
+    if (match.index < bestMatch.index)
+      bestMatch = { index: match.index, match, format, weak }
   })
 
   logger.info('最靠前番号候选定位完成', bestMatch?.match[0] ?? '')

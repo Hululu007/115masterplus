@@ -13,6 +13,16 @@
           <span class="inline-flex items-center rounded-[4px] bg-[#FF9000] px-1.5 py-[3px] text-[13px] leading-none font-extrabold text-[#000000]">{{ t('nav.libraryBadge') }}</span>
         </span>
       </RouterLink>
+      <Tooltip content="返回原生 115" placement="right">
+        <button
+          type="button"
+          aria-label="返回原生 115"
+          class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#F4F4F5]"
+          @click="backToNative"
+        >
+          <Icon :name="I.BACK_DIR" class="text-base" />
+        </button>
+      </Tooltip>
     </div>
 
     <div class="mb-2.5 h-px w-full shrink-0 bg-white/[0.06]" />
@@ -350,7 +360,7 @@
 import type { ActionMenuGroup } from '@115master/ui'
 import type { LibraryView } from '@/utils/mediaIndex'
 import type { CustomScrapeMode } from '@/utils/userSettings'
-import { ActionMenu, Button } from '@115master/ui'
+import { ActionMenu, Button, Tooltip } from '@115master/ui'
 import { computed, h, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
@@ -362,7 +372,12 @@ import { I, Icon } from '@/icons'
 import { useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
+import { buildNativeFolderUrl } from '@/utils/userSettings'
 import LibrarySiderSyncPanel from './LibrarySiderSyncPanel.vue'
+
+function backToNative() {
+  window.location.href = buildNativeFolderUrl('0')
+}
 
 const route = useRoute()
 const router = useRouter()

@@ -47,6 +47,7 @@ scope.onmessage = (event: MessageEvent<LibraryComputeRequest>) => {
         payload.videos,
         payload.entries,
         payload.markerDocs,
+        { manualMultiPartMap: payload.manualMultiPartMap },
       )
       publish({ id: payload.id, type: 'duplicates', groups })
     }

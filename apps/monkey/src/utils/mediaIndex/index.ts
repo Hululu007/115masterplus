@@ -95,6 +95,7 @@ export type {
 export {
   AD_DURATION_MAX_SEC,
   AD_DURATION_MIN_SEC,
+  AD_IMAGE_SEARCH_KEYWORDS,
   AD_SIZE_MAX_MB,
   AD_SIZE_MIN_MB,
   clampAdMaxDurationSec,
@@ -103,6 +104,9 @@ export {
   DEFAULT_LIBRARY_AD_MAX_DURATION_SEC,
   DEFAULT_LIBRARY_AD_MAX_SIZE_MB,
   detectAdVideos,
+  hasAdImagePattern,
+  isAdImageExtension,
+  isAdImageFile,
   isAdLibraryEntry,
   isAdVideo,
   JUNK_EXTENSION_GROUPS,
@@ -168,6 +172,13 @@ export {
 export type {
   ImageCandidateItem,
 } from './mediaPicker'
+export {
+  isExactConfirmedMultiPartFiles,
+  MANUAL_MULTI_PART_STORAGE_KEY,
+  sanitizeManualMultiPartMap,
+  splitMultiPartFiles,
+} from './multiPartStore'
+export type { ManualMultiPartMap } from './multiPartStore'
 export {
   installNativeDeleteCapture,
   NATIVE_DELETE_SYNC_STORAGE_KEY,

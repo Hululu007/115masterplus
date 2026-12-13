@@ -12,9 +12,11 @@ vi.mock('@/utils/drive115Instance', () => ({
 }))
 
 const {
+  AD_IMAGE_SEARCH_KEYWORDS,
   clampAdMaxDurationSec,
   clampAdMaxSizeMB,
   detectAdVideos,
+  isAdImageFile,
   isAdLibraryEntry,
   isAdVideo,
   JUNK_EXTENSION_GROUPS,
@@ -548,6 +550,79 @@ describe('junkScanner', () => {
         driveApi,
       })
       expect(directResults).toEqual([])
+    })
+  })
+
+  describe('adImage detection', () => {
+    it('matches promo image examples and rejects normal images and videos', () => {
+      expect(isAdImageFile('★★★爱姬远征-免费18禁手游-扫码安装.jpg')).toBe(true)
+      expect(isAdImageFile('★★★欲神幻想-免费18禁手游-扫码安装.jpg')).toBe(true)
+      expect(isAdImageFile('★★★櫻境物語-免费18禁手游-扫码安装.png')).toBe(true)
+      expect(isAdImageFile('★★★天下布魔-免费18禁手游-扫码安装.PNG')).toBe(true)
+      expect(isAdImageFile('★★★工口.R18-成人遊戲-免费18禁手游-扫码安装.png')).toBe(true)
+      expect(isAdImageFile('★★★三国志侵略版-免费18禁手游-扫码安装.png')).toBe(true)
+      expect(isAdImageFile('最新地址防走丢.webp')).toBe(true)
+      expect(isAdImageFile('promo-banner-扫码安装.jpeg', 'JPEG')).toBe(true)
+
+      expect(isAdImageFile('poster.jpg')).toBe(false)
+      expect(isAdImageFile('fanart.png')).toBe(false)
+      expect(isAdImageFile('IMG_20261213.JPG')).toBe(false)
+      expect(isAdImageFile('cover.webp')).toBe(false)
+      expect(isAdImageFile('★★★櫻境物語-免费18禁手游.mp4')).toBe(false)
+    })
+
+    it('matches screenshot promo mp4 files via ad keyword rules', () => {
+      expect(isAdVideo(makeVideo({ name: '★★★櫻境物語-免费18禁手游.mp4', duration: 97, size: 30 * 1024 * 1024 }))).toBe(true)
+      expect(isAdVideo(makeVideo({ name: '★★★放置傳說 - 入侵女兒國-免费18禁手游.mp4', duration: 42, size: 20 * 1024 * 1024 }))).toBe(true)
+      expect(isAdVideo(makeVideo({ name: '★★★女皇調教手冊-免费18禁手游.mp4', duration: 40, size: 20 * 1024 * 1024 }))).toBe(true)
+      expect(isAdVideo(makeVideo({ name: '★★★命运女神指定-免费18禁手游.mp4', duration: 29, size: 15 * 1024 * 1024 }))).toBe(true)
+    })
+
+    it('scans ad images by keyword, filters non-ad items, dedupes by fid, and respects whitelist', async () => {
+      const searchFiles = vi.fn().mockImplementation(async (params: { search_value?: string }) => {
+        if (params.search_value === '★★★') {
+          return {
+            state: true,
+            data: [
+              { fc: 1, fid: 'img1', pid: 'c1', pc: 'p1', n: '★★★爱姬远征-免费18禁手游-扫码安装.jpg', s: 12000, t: 100, tu: 200, ico: 'jpg', iv: 0 },
+              { fc: 1, fid: 'img2', pid: 'c1', pc: 'p2', n: '★★★天下布魔-免费18禁手游-扫码安装.PNG', s: 15000, t: 100, tu: 201, ico: 'PNG', iv: 0 },
+              { fc: 1, fid: 'img-skip', pid: 'c1', pc: 'p3', n: '★★★奇蹟少女-免费18禁手游-扫码安装.jpg', s: 11000, t: 100, tu: 202, ico: 'jpg', iv: 0 },
+              { fc: 1, fid: 'img-dir-skip', pid: 'cid-white', pc: 'p4', n: '★★★星隕計畫-免费18禁手游-扫码安装.jpg', s: 11000, t: 100, tu: 203, ico: 'jpg', iv: 0 },
+              { fc: 1, fid: 'vid1', pid: 'c1', pc: 'p5', n: '★★★櫻境物語-免费18禁手游.mp4', s: 900000, t: 100, tu: 204, ico: 'mp4', iv: 1 },
+            ],
+          }
+        }
+        if (params.search_value === '扫码') {
+          return {
+            state: true,
+            data: [
+              { fc: 1, fid: 'img1', pid: 'c1', pc: 'p1', n: '★★★爱姬远征-免费18禁手游-扫码安装.jpg', s: 12000, t: 100, tu: 200, ico: 'jpg', iv: 0 },
+              { fc: 1, fid: 'img3', pid: 'c2', pc: 'p6', n: '★★★工口.R18-成人遊戲-免费18禁手游-扫码安装.png', s: 18000, t: 100, tu: 205, ico: 'png', iv: 0 },
+              { fc: 1, fid: 'normal-img', pid: 'c2', pc: 'p7', n: 'poster.jpg', s: 80000, t: 100, tu: 206, ico: 'jpg', iv: 0 },
+            ],
+          }
+        }
+        return { state: true, data: [] }
+      })
+
+      const driveApi = {
+        getFilesWithFallback: vi.fn(),
+        searchFiles,
+      } as unknown as JunkScannerDriveApi
+
+      const results = await scanDriveJunkFiles({
+        rootCid: '0',
+        suffixes: [],
+        includeAdImages: true,
+        excludedFids: new Set(['img-skip']),
+        excludedCids: new Set(['cid-white']),
+        pageDelayMs: 0,
+        driveApi,
+      })
+
+      expect(searchFiles).toHaveBeenCalledTimes(AD_IMAGE_SEARCH_KEYWORDS.length)
+      expect(results.map(item => item.fid)).toEqual(['img1', 'img2', 'img3'])
+      expect(results.every(item => item.category === 'adImage')).toBe(true)
     })
   })
 })
