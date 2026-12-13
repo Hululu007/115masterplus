@@ -388,6 +388,42 @@ async function waitForScheduledSource(
   return result
 }
 
+const BACKGROUND_COMPLETION_TIMEOUT_MS = 15000
+
+/** 提前返回后等待剩余来源，融合后若演员表更完整则缓存并通知调用方。 */
+function startBackgroundCompletion(
+  avNumber: string,
+  scheduledSources: ScheduledSource[],
+  results: Array<JavInfo | undefined>,
+  returned: JavInfo,
+  onUpgrade: (info: JavInfo) => void,
+): void {
+  void (async () => {
+    let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+    const deadline = new Promise<void>((resolve) => {
+      timer = globalThis.setTimeout(resolve, BACKGROUND_COMPLETION_TIMEOUT_MS)
+    })
+    await Promise.race([Promise.all(scheduledSources.map(item => item.promise)), deadline])
+    if (timer !== undefined)
+      globalThis.clearTimeout(timer)
+    scheduledSources.forEach(item => item.cancel())
+    const finalResults = [...results]
+    scheduledSources.forEach((item, index) => {
+      const info = item.getSettledResult()?.info
+      if (info)
+        finalResults[index] = info
+    })
+    const merged = mergeJavInfo(avNumber, finalResults)
+    if (!isJavInfoDisplayable(avNumber, merged))
+      return
+    if ((merged.actors?.length ?? 0) <= (returned.actors?.length ?? 0))
+      return
+    await cacheMergedInfo(avNumber, merged)
+    logger.info('后备来源后台补全演员表完成', avNumber, merged.actors?.length)
+    onUpgrade(merged)
+  })().catch(error => logger.warn('后备来源后台补全失败', avNumber, error))
+}
+
 /**
  * 按优先级加载番号资料。
  *
@@ -603,8 +639,12 @@ async function loadJavInfoInternal(
 
         /** 3.3 首选源可立即采用；后备源命中时至少等到一张替代封面或全部来源结束。 */
         if (primarySourceIndex === 0 || hasFallbackCover || reachedLastSource) {
-          scheduledSources.forEach(source => source.cancel())
           await cacheMergedInfo(avNumber, mergedInfo)
+          /** 3.4 提前返回后，后备来源在后台继续补全演员表等字段，完成后通过 onUpgrade 回写。 */
+          if (onUpgrade && !reachedLastSource)
+            startBackgroundCompletion(avNumber, scheduledSources, results, mergedInfo, onUpgrade)
+          else
+            scheduledSources.forEach(source => source.cancel())
           logger.info('按优先级请求番号资料完成', avNumber, mergedInfo.source)
           return mergedInfo
         }

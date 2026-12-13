@@ -194,7 +194,7 @@ function classifySourceError(error: unknown): 'not_found' | 'rate_limited' | 'ch
 /** 联网刮削单个番号元数据并返回结构化结果（用于熔断保护与空结果负缓存） */
 export async function scrapeJavMetaDetailed(
   rawAvNumber: string,
-  options?: { forceRefresh?: boolean },
+  options?: { forceRefresh?: boolean, onUpgrade?: (meta: UnifiedMediaMeta) => void },
 ): Promise<ScrapeResult> {
   const avNumber = canonicalizeAvNumber(rawAvNumber)
   const sources = createJavInfoSources(avNumber, {
@@ -209,6 +209,9 @@ export async function scrapeJavMetaDetailed(
   const info = await loadJavInfo(avNumber, sources, {
     ...(hasQueryVariants ? { sourceWaitTimeout: MULTI_VARIANT_SOURCE_WAIT_TIMEOUT_MS } : {}),
     ...(options?.forceRefresh ? { forceRefresh: true } : {}),
+    ...(options?.onUpgrade
+      ? { onUpgrade: (upgraded: JavInfo) => options.onUpgrade?.(javInfoToUnifiedMeta(avNumber, upgraded)) }
+      : {}),
     onSourceError: (source, error) => {
       const kind = classifySourceError(error)
       const message = error instanceof Error ? error.message : String(error ?? '')

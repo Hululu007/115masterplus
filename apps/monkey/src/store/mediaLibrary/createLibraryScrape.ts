@@ -185,10 +185,21 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
     return { ...scraped, mediaKey: entry.mediaKey }
   }
 
+  /** 后备来源补全演员表后回写元数据并刷新列表。 */
+  function upgradeEntryMeta(entry: LibraryEntry, clearEntryKey = false) {
+    return (meta: UnifiedMediaMeta) => {
+      const patched = applyScrapedMeta(entry, meta, clearEntryKey)
+      if (ctx.patchEntryMeta?.(entry.mediaKey, patched))
+        ctx.scheduleDeferredIndexRefresh?.(3000)
+      else
+        ctx.rebuildEntries({ preserveDuplicates: true })
+    }
+  }
+
   async function scrapeEntryByKind(
     entry: LibraryEntry,
     customQuery?: string,
-    options?: { forceRefresh?: boolean },
+    options?: { forceRefresh?: boolean, onUpgrade?: (meta: UnifiedMediaMeta) => void },
   ): Promise<ScrapeResult> {
     if (isCinemaEntry(entry)) {
       const primaryFile = entry.files[0]
@@ -235,7 +246,7 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
     updateViewportScrapingKeys(mediaKey, true)
 
     void ctx.scrapeScheduler.add(
-      () => scrapeEntryByKind(entry),
+      () => scrapeEntryByKind(entry, undefined, { onUpgrade: upgradeEntryMeta(entry) }),
       { id: mediaKey, immediate: true, action: 'push' },
     ).then((result) => {
       ctx.attemptedScrapeKeys.add(mediaKey)
@@ -308,7 +319,7 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
     removeMissedScrapeKey(mediaKey)
     updateScrapingKeys(mediaKey, true)
     try {
-      const result = await scrapeEntryByKind(entry, trimmedInput || undefined, { forceRefresh })
+      const result = await scrapeEntryByKind(entry, trimmedInput || undefined, { forceRefresh, onUpgrade: upgradeEntryMeta(entry, true) })
       if (result.status !== 'ok') {
         if (result.status === 'not_found')
           addMissedScrapeKey(mediaKey, targetQuery)
