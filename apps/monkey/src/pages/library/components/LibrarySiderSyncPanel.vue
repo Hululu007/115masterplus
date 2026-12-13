@@ -112,23 +112,6 @@
       <Button
         variant="ghost"
         size="xs"
-        class="bg-base-content/4 hover:bg-base-content/8 h-7 w-full justify-between rounded-xl px-2.5 text-[11px] font-normal"
-        :disabled="store.indexing"
-        :title="t('sider.scanFoldersTip')"
-        @click="store.configureIndexRootFolders()"
-      >
-        <span class="text-base-content/65 flex items-center gap-1.5">
-          <Icon :name="I.FOLDER_OPEN_LIGHT" size="xs" class="shrink-0" />
-          <span>{{ t('sider.scanFolders') }}</span>
-        </span>
-        <span class="text-base-content/85 font-medium tabular-nums">
-          {{ store.indexRootFolders.length > 0 ? t('sider.folderCount', { n: store.indexRootFolders.length }) : t('sider.allDrive') }}
-        </span>
-      </Button>
-
-      <Button
-        variant="ghost"
-        size="xs"
         class="h-7 w-full justify-between rounded-xl px-2.5 text-[11px] font-normal transition-colors"
         :class="isCleanupActive
           ? 'bg-[#18181B] font-semibold text-[#F4F4F5] hover:bg-[#18181B]'
