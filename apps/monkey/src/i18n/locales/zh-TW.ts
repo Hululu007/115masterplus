@@ -3,7 +3,7 @@ import type { I18nKey } from './zh-CN'
 export const zhTW: Record<I18nKey, string> = {
   // 語言選項
   'lang.label': '介面語言',
-  'lang.hint': '支援跟隨系統或手動切換顯示語言',
+  'lang.hint': '支援跟隨系統或手動切換；同時決定 TMDB / JAV 刮削的中繼資料語言（僅影響新刮削與手動重新刮削）',
   'lang.auto': '跟隨系統',
   'lang.zh-CN': '简体中文',
   'lang.zh-TW': '繁體中文',
@@ -98,9 +98,6 @@ export const zhTW: Record<I18nKey, string> = {
   'pref.folders.cinemaEmpty': '請選擇存放電影或影集的 115 資料夾，避免與 AV 混在一起。',
   'pref.folders.cinemaPickBtn': '選擇院線資料夾',
   'pref.folders.notConfigured': '未設定',
-  'pref.scrapeLang': '刮削中繼資料語言',
-  'pref.scrapeLangHint': '僅影響新刮削與手動重新刮削，不改動現有快取',
-  'pref.scrapeLang.follow': '跟隨介面語言',
 
   'pref.backup.includeMedia': '包含自訂封面與頭像',
   'pref.backup.includeThumbs': '包含海報牆縮圖快取（體積較大，新裝置秒開海報牆）',

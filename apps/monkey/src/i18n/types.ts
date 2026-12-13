@@ -2,8 +2,6 @@ export type AppLocale = 'zh-CN' | 'zh-TW' | 'en' | 'ja'
 
 export type LocaleSetting = 'auto' | AppLocale
 
-export type ScrapeLanguageSetting = AppLocale | 'follow'
-
 export interface SupportedLocaleOption {
   code: AppLocale
   nativeLabel: string

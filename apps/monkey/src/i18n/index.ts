@@ -1,5 +1,5 @@
 import type { I18nKey } from './locales/zh-CN'
-import type { AppLocale, LocaleSetting, ScrapeLanguageSetting } from './types'
+import type { AppLocale, LocaleSetting } from './types'
 import { ref } from 'vue'
 import { userSettings } from '@/utils/userSettings'
 import { en } from './locales/en'
@@ -8,7 +8,7 @@ import { zhCN } from './locales/zh-CN'
 import { zhTW } from './locales/zh-TW'
 
 export type { I18nKey } from './locales/zh-CN'
-export { type AppLocale, type LocaleSetting, type ScrapeLanguageSetting, SUPPORTED_LOCALES, type SupportedLocaleOption } from './types'
+export { type AppLocale, type LocaleSetting, SUPPORTED_LOCALES, type SupportedLocaleOption } from './types'
 
 export const LOCALE_MESSAGES: Record<AppLocale, Record<I18nKey, string>> = {
   'zh-CN': zhCN,
@@ -84,13 +84,9 @@ export function t(key: I18nKey, params?: Record<string, string | number>): strin
   return text
 }
 
-/** 解析当前刮削元数据目标语言（follow 表示跟随界面语言；缺省或未知值回退 zh-CN） */
-export function resolveScrapeLocale(setting: ScrapeLanguageSetting | undefined = userSettings.value.scrapeLanguage): AppLocale {
-  if (setting === 'follow')
-    return resolvedLocale.value
-  if (setting === 'zh-CN' || setting === 'zh-TW' || setting === 'en' || setting === 'ja')
-    return setting
-  return 'zh-CN'
+/** 刮削元数据语言与界面语言统一，始终跟随当前界面语言 */
+export function resolveScrapeLocale(): AppLocale {
+  return resolvedLocale.value
 }
 
 const TMDB_LOCALE_MAP: Record<AppLocale, string> = {

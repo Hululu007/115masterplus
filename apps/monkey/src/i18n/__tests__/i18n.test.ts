@@ -66,8 +66,7 @@ describe('i18n', () => {
 
   it('正确解析刮削语言设置与 TMDB 参数映射', () => {
     setLocaleSetting('ja')
-    expect(resolveScrapeLocale('zh-CN')).toBe('zh-CN')
-    expect(resolveScrapeLocale('follow')).toBe('ja')
+    expect(resolveScrapeLocale()).toBe('ja')
 
     expect(getTmdbLanguage('zh-CN')).toBe('zh-CN')
     expect(getTmdbLanguage('zh-TW')).toBe('zh-TW')

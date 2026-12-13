@@ -3,7 +3,7 @@ import type { I18nKey } from './zh-CN'
 export const en: Record<I18nKey, string> = {
   // Language options
   'lang.label': 'Language',
-  'lang.hint': 'Follow browser language or switch manually',
+  'lang.hint': 'Follow system or choose manually; also sets the TMDB / JAV scraping metadata language (new or manual re-scrapes only)',
   'lang.auto': 'Follow System',
   'lang.zh-CN': '简体中文',
   'lang.zh-TW': '繁體中文',
@@ -98,9 +98,6 @@ export const en: Record<I18nKey, string> = {
   'pref.folders.cinemaEmpty': 'Pick 115 folders for movies or TV series to keep them separate from AV.',
   'pref.folders.cinemaPickBtn': 'Pick Cinema Folders',
   'pref.folders.notConfigured': 'Not set',
-  'pref.scrapeLang': 'Scrape Metadata Language',
-  'pref.scrapeLangHint': 'Applies to new or manual re-scrapes only; existing cache is untouched',
-  'pref.scrapeLang.follow': 'Follow UI Language',
 
   'pref.backup.includeMedia': 'Include custom covers & avatars',
   'pref.backup.includeThumbs': 'Include poster thumbnail cache (larger file, instant wall load)',

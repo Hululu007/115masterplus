@@ -3,7 +3,7 @@ import type { I18nKey } from './zh-CN'
 export const ja: Record<I18nKey, string> = {
   // 言語設定
   'lang.label': '表示言語',
-  'lang.hint': 'システム設定に合わせるか、手動で切り替えます',
+  'lang.hint': 'システムに従う／手動切替。TMDB・JAV のメタデータ取得言語も兼ねます（新規・再取得のみ）',
   'lang.auto': 'システムに従う',
   'lang.zh-CN': '简体中文',
   'lang.zh-TW': '繁體中文',
@@ -98,9 +98,6 @@ export const ja: Record<I18nKey, string> = {
   'pref.folders.cinemaEmpty': 'AV と分離したい映画・ドラマ用の 115 フォルダを選択してください。',
   'pref.folders.cinemaPickBtn': '映画フォルダ選択',
   'pref.folders.notConfigured': '未設定',
-  'pref.scrapeLang': 'メタデータ取得言語',
-  'pref.scrapeLangHint': '新規取得・再取得のみに適用され、既存キャッシュは変更されません',
-  'pref.scrapeLang.follow': '表示言語に従う',
 
   'pref.backup.includeMedia': 'カスタムカバーとアバターを含める',
   'pref.backup.includeThumbs': 'ポスターサムネイルキャッシュを含める（容量大・新端末で即表示）',

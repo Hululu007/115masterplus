@@ -1,7 +1,7 @@
 import type { PropType } from 'vue'
 import type { IconValue } from '@/icons'
 import type { VideoCoverCacheStats } from '@/utils/cache/videoCoverCache'
-import type { IndexRootCategory, LocaleSetting, PlayerOpenMode, ScrapeLanguageSetting } from '@/utils/userSettings'
+import type { IndexRootCategory, LocaleSetting, PlayerOpenMode } from '@/utils/userSettings'
 import { GM_info } from '$'
 import { format } from '@115master/utils'
 import { defineComponent, onMounted, ref, shallowRef, watch } from 'vue'
@@ -182,7 +182,6 @@ const PreferencesContent = defineComponent({
     const indexRootFolders = useUserSetting('indexRootFolders')
     const enableCinemaLibrary = useUserSetting('enableCinemaLibrary')
     const language = useUserSetting('language')
-    const scrapeLanguage = useUserSetting('scrapeLanguage')
     const backupBusy = shallowRef(false)
     const exportIncludeCustomMedia = shallowRef(true)
     const exportIncludePosterThumbs = shallowRef(false)
@@ -630,26 +629,6 @@ const PreferencesContent = defineComponent({
         <div class="flex min-w-0 flex-col gap-4">
           <Card title={t('pref.card.folders')} hint={t('pref.card.foldersHint')} icon={I.FOLDER_OPEN}>
             <div class="flex flex-col gap-3">
-              {/* 刮削元数据语言 */}
-              <label class="pref-surface-2 flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5" for="scrape-language-select">
-                <div class="flex min-w-0 flex-col">
-                  <span class="text-base-content text-xs font-medium">{t('pref.scrapeLang')}</span>
-                  <span class="pref-text-subtle text-[11px] leading-4">{t('pref.scrapeLangHint')}</span>
-                </div>
-                <select
-                  id="scrape-language-select"
-                  aria-label={t('pref.scrapeLang')}
-                  class="select select-bordered select-xs pref-input-2 w-32 shrink-0 rounded-lg"
-                  value={scrapeLanguage.value}
-                  onChange={event => scrapeLanguage.value = (event.target as HTMLSelectElement).value as ScrapeLanguageSetting}
-                >
-                  {SUPPORTED_LOCALES.map(item => (
-                    <option key={item.code} value={item.code}>{item.nativeLabel}</option>
-                  ))}
-                  <option value="follow">{t('pref.scrapeLang.follow')}</option>
-                </select>
-              </label>
-
               {/* AV / 番号影视目录 */}
               <div class="pref-surface-2 flex flex-col gap-2 rounded-lg border p-3">
                 <div class="flex items-center justify-between gap-2 text-xs">

@@ -1,7 +1,7 @@
 export const zhCN = {
   // 语言选项
   'lang.label': '界面语言',
-  'lang.hint': '支持跟随系统或手动切换显示语言',
+  'lang.hint': '支持跟随系统或手动切换；同时决定 TMDB / JAV 刮削的元数据语言（仅影响新刮削与手动重新刮削）',
   'lang.auto': '跟随系统',
   'lang.zh-CN': '简体中文',
   'lang.zh-TW': '繁體中文',
@@ -96,9 +96,6 @@ export const zhCN = {
   'pref.folders.cinemaEmpty': '请选择存放电影或剧集的 115 目录，避免与 AV 混在一起。',
   'pref.folders.cinemaPickBtn': '选择院线目录',
   'pref.folders.notConfigured': '未配置',
-  'pref.scrapeLang': '刮削元数据语言',
-  'pref.scrapeLangHint': '仅影响新刮削与手动重新刮削，不改动已有缓存',
-  'pref.scrapeLang.follow': '跟随界面语言',
 
   'pref.backup.includeMedia': '包含自定义封面与头像',
   'pref.backup.includeThumbs': '包含海报墙缩略图缓存（体积较大，新设备秒开海报墙）',
