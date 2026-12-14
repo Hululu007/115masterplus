@@ -17,6 +17,12 @@ import { normalizeManualAvNumber } from './manualMatchStore'
 import { PROTECTED_FOLDER_NAMES } from './protectedFolders'
 import { detectEntryUncensoredKind, isLtxFileName } from './uncensoredDetector'
 
+export interface FolderPathLookupEntry {
+  name: string
+  fullPath?: string
+  ancestorCids?: string[]
+}
+
 export interface AggregateLibraryOptions {
   /** 用户配置的扫描根目录 CID，避免将整颗扫描根文件夹聚合为单一合集 */
   excludedRootCids?: ReadonlySet<string>
@@ -30,10 +36,73 @@ export interface AggregateLibraryOptions {
   manualCollections?: readonly ManualCollection[]
   /** 目录名称反查函数（优先从本地目录路径缓存读取） */
   folderNameLookup?: (cid: string) => string | undefined
+  /** 目录完整路径与祖先 CID 反查函数（用于跳过嵌套的通用「视频」子目录向上归拢合集） */
+  folderPathLookup?: (cid: string) => FolderPathLookupEntry | undefined
 }
 
 const GENERIC_NUMBERED_PREFIX_RE = /^(?:video|movie|film|clip|sample|vid|mov|part|ep|episode|track|file|cam|rec|dsc|img|pxl|mvi|mts|vts|正片|视频|电影|预告|片段|合集|未命名|新建文件夹)$/i
+const GENERIC_MEDIA_SUBFOLDER_NAMES = new Set([
+  '视频',
+  'video',
+  'videos',
+  '正片',
+  '影片',
+  '录像',
+  '短片',
+  '小视频',
+  'mp4',
+  'mov',
+  'clips',
+  'media',
+])
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu
+
+/**
+ * 解析目录所属的合集锚点目录。
+ * 当视频位于如 `《合集名》 / 视频 / 视频` 这类嵌套通用子目录下时，
+ * 跳过连续的通用媒体子目录并安全向上归拢到外层合集宿主目录。
+ */
+function resolveCollectionAnchor(
+  cid: string,
+  options?: AggregateLibraryOptions,
+): { cid: string, name: string } {
+  const pathInfo = options?.folderPathLookup?.(cid)
+  const fallbackName = pathInfo?.name?.trim() || options?.folderNameLookup?.(cid)?.trim() || ''
+  const ancestorCids = pathInfo?.ancestorCids
+  const fullPath = pathInfo?.fullPath
+  if (!ancestorCids?.length || !fullPath)
+    return { cid, name: fallbackName }
+
+  const segments = fullPath.split(' / ').map(item => item.trim())
+  if (segments.length !== ancestorCids.length)
+    return { cid, name: fallbackName }
+
+  let idx = segments.length - 1
+  while (idx > 0) {
+    const currentName = segments[idx]?.toLowerCase() ?? ''
+    if (!GENERIC_MEDIA_SUBFOLDER_NAMES.has(currentName))
+      break
+
+    const parentCid = ancestorCids[idx - 1]?.trim() ?? ''
+    const parentName = segments[idx - 1]?.trim() ?? ''
+    const parentLower = parentName.toLowerCase()
+    if (
+      !parentCid
+      || parentCid === '0'
+      || options?.excludedRootCids?.has(parentCid)
+      || (PROTECTED_FOLDER_NAMES.has(parentLower) && !GENERIC_MEDIA_SUBFOLDER_NAMES.has(parentLower))
+    ) {
+      break
+    }
+
+    idx -= 1
+  }
+
+  return {
+    cid: ancestorCids[idx]?.trim() || cid,
+    name: segments[idx]?.trim() || fallbackName,
+  }
+}
 
 function countDocMarkers(doc?: MarkerDoc): number {
   if (!doc?.markers?.length)
@@ -219,11 +288,19 @@ function resolveVideoAvNumber(video: IndexedVideo, folderName?: string): string 
   return null
 }
 
+interface AutoCollectionResolution {
+  collectionCids: Set<string>
+  anchorByVideoCid: Map<string, { cid: string, name: string }>
+  anchorNames: Map<string, string>
+}
+
 function resolveAutoCollectionCids(
   videos: IndexedVideo[],
   options?: AggregateLibraryOptions,
-): Set<string> {
+): AutoCollectionResolution {
   const stats = new Map<string, { total: number, hasAvNumber: boolean, hasFolderCollectionSection: boolean }>()
+  const anchorByVideoCid = new Map<string, { cid: string, name: string }>()
+  const anchorNames = new Map<string, string>()
 
   for (const video of videos) {
     if (video.libraryCategory === 'cinema' || video.customScrapeMode === 'none')
@@ -233,14 +310,29 @@ function resolveAutoCollectionCids(
     const cid = video.cid?.trim()
     if (!cid || cid === '0')
       continue
-    if (options?.excludedRootCids?.has(cid) || options?.ungroupedCids?.has(cid))
+
+    let anchor = anchorByVideoCid.get(cid)
+    if (!anchor) {
+      anchor = resolveCollectionAnchor(cid, options)
+      anchorByVideoCid.set(cid, anchor)
+      if (anchor.name)
+        anchorNames.set(anchor.cid, anchor.name)
+    }
+
+    if (
+      options?.excludedRootCids?.has(cid)
+      || options?.ungroupedCids?.has(cid)
+      || options?.excludedRootCids?.has(anchor.cid)
+      || options?.ungroupedCids?.has(anchor.cid)
+    ) {
       continue
+    }
 
     const folderName = options?.folderNameLookup?.(cid)
     const resolvedAv = resolveVideoAvNumber(video, folderName)
     const hasAv = Boolean(resolvedAv && normalizeAvNumber(resolvedAv))
     const isSectionFolderCollection = video.customScrapeMode === 'folder_collection'
-    const current = stats.get(cid)
+    const current = stats.get(anchor.cid)
     if (current) {
       current.total += 1
       if (hasAv && !isSectionFolderCollection)
@@ -249,7 +341,7 @@ function resolveAutoCollectionCids(
         current.hasFolderCollectionSection = true
     }
     else {
-      stats.set(cid, {
+      stats.set(anchor.cid, {
         total: 1,
         hasAvNumber: isSectionFolderCollection ? false : hasAv,
         hasFolderCollectionSection: isSectionFolderCollection,
@@ -257,28 +349,29 @@ function resolveAutoCollectionCids(
     }
   }
 
-  const result = new Set<string>()
-  stats.forEach((stat, cid) => {
+  const collectionCids = new Set<string>()
+  stats.forEach((stat, anchorCid) => {
     if (stat.total < 2 || stat.hasAvNumber)
       return
     if (!stat.hasFolderCollectionSection) {
-      const folderName = options?.folderNameLookup?.(cid)?.trim().toLowerCase()
+      const folderName = (anchorNames.get(anchorCid) ?? options?.folderNameLookup?.(anchorCid))?.trim().toLowerCase()
       if (folderName && PROTECTED_FOLDER_NAMES.has(folderName))
         return
     }
-    result.add(cid)
+    collectionCids.add(anchorCid)
   })
-  return result
+  return { collectionCids, anchorByVideoCid, anchorNames }
 }
 
 function resolveMediaKey(
   video: IndexedVideo,
-  collectionCids: ReadonlySet<string>,
+  collectionResolution: AutoCollectionResolution,
   seriesCounts: ReadonlyMap<string, number>,
   options?: AggregateLibraryOptions,
   fidToManualCollection?: ReadonlyMap<string, ManualCollection>,
   numberedSeriesByFid?: ReadonlyMap<string, SeriesCollectionInfo>,
 ): string {
+  const { collectionCids, anchorByVideoCid } = collectionResolution
   const manualCollection = fidToManualCollection?.get(video.fid)
   if (manualCollection) {
     const mcSectionPrefix = manualCollection.sectionId
@@ -292,6 +385,7 @@ function resolveMediaKey(
   const isEpisodic = isEpisodicSeriesFilename(video.name)
   const seriesInfo = isEpisodic ? resolveSeriesCollectionInfo(video, options) : null
   const numberedSeries = numberedSeriesByFid?.get(video.fid) ?? null
+  const anchorCid = video.cid ? (anchorByVideoCid.get(video.cid)?.cid ?? video.cid) : ''
 
   if (video.sectionId) {
     if (video.customScrapeMode === 'folder_collection') {
@@ -299,8 +393,8 @@ function resolveMediaKey(
         return seriesInfo.scopedKey
       if (numberedSeries)
         return numberedSeries.scopedKey
-      if (video.cid && collectionCids.has(video.cid))
-        return `collection:${video.cid}`
+      if (anchorCid && collectionCids.has(anchorCid))
+        return `collection:${anchorCid}`
       return `${sectionPrefix}file:${video.fid}`
     }
     if (video.customScrapeMode === 'none')
@@ -344,8 +438,8 @@ function resolveMediaKey(
     if (normalized)
       return `jav:${normalized}`
   }
-  if (video.cid && collectionCids.has(video.cid))
-    return `collection:${video.cid}`
+  if (anchorCid && collectionCids.has(anchorCid))
+    return `collection:${anchorCid}`
   return `file:${video.fid}`
 }
 
@@ -538,7 +632,7 @@ export function aggregateLibraryEntries(
     })
   }
 
-  const collectionCids = resolveAutoCollectionCids(videos, options)
+  const collectionResolution = resolveAutoCollectionCids(videos, options)
   const numberedSeriesByFid = resolveSameFolderNumberedSeries(videos, options, fidToManualCollection)
   const seriesCounts = new Map<string, number>()
   const seriesTitleMap = new Map<string, string>()
@@ -569,7 +663,7 @@ export function aggregateLibraryEntries(
   }>()
 
   videos.forEach((video) => {
-    const mediaKey = resolveMediaKey(video, collectionCids, seriesCounts, options, fidToManualCollection, numberedSeriesByFid)
+    const mediaKey = resolveMediaKey(video, collectionResolution, seriesCounts, options, fidToManualCollection, numberedSeriesByFid)
     const folderName = video.cid && video.cid !== '0' ? options?.folderNameLookup?.(video.cid) : undefined
     const avId = resolveVideoAvNumber(video, folderName) ?? undefined
     const group = groups.get(mediaKey)
@@ -635,7 +729,7 @@ export function aggregateLibraryEntries(
             unprefixedKey.slice('collection:'.length),
             latestMtime,
             options,
-            seriesTitleMap.get(mediaKey),
+            seriesTitleMap.get(mediaKey) ?? collectionResolution.anchorNames.get(unprefixedKey.slice('collection:'.length)),
           )
         : manualAv
           ? (manualAvKey ? (metaMap.get(`jav:${manualAvKey}`) ?? null) : null)

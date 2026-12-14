@@ -1,4 +1,5 @@
 import type { DuplicateGroup } from './deduplicator'
+import type { FolderPathLookupEntry } from './entryAggregator'
 import type { ManualMultiPartMap } from './multiPartStore'
 import type {
   CollectionCustomMeta,
@@ -16,6 +17,7 @@ export interface SerializableAggregateOptions {
   manualAvBindings?: Record<string, string>
   manualCollections?: ManualCollection[]
   folderNames?: Record<string, string>
+  folderPaths?: Record<string, FolderPathLookupEntry>
 }
 
 export type LibraryComputeRequest

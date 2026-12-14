@@ -355,11 +355,11 @@ describe('loadJavInfo', () => {
     expect(sources[2].getInfo).not.toHaveBeenCalled()
 
     javBusResult.resolve(undefined)
-    await vi.advanceTimersByTimeAsync(201)
+    await vi.advanceTimersByTimeAsync(1)
     const result = await resultPromise
     expect(result?.source).toBe(JAV_SOURCE.JAVBUS)
-    expect(sources[2].getInfo).toHaveBeenCalledOnce()
-    expect(sources[3].getInfo).toHaveBeenCalledOnce()
+    expect(sources[2].getInfo).not.toHaveBeenCalled()
+    expect(sources[3].getInfo).not.toHaveBeenCalled()
     testLogger.info('番号资料重叠回退验证完成')
   })
 

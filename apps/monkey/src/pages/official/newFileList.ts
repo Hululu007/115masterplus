@@ -19,7 +19,6 @@ import {
   isOfficialFileItem,
   officialFileData,
 } from './fileData'
-import { officialIcons } from './icons'
 import { OfficialScrollHistory } from './scrollHistory'
 import './index.css'
 
@@ -33,19 +32,10 @@ const itemMods = [
   FileItemModDownload,
 ]
 
-/** 网格独立面板打开前只绑定原生文件名和文件夹交互。 */
+/** 网格视图只保留原生文件名点击播放和文件夹链接交互，不再挂载右上角小火箭与空白弹层。 */
 const detachedInteractionMods = [
   FileItemModFolderLink,
   FileItemModClickPlay,
-]
-
-/** 网格独立面板首次打开后再加载资料、预览和面板操作。 */
-const detachedPanelMods = [
-  FileItemModExtInfo,
-  FileItemModActressInfo,
-  FileItemModVideoCover,
-  FileItemModExtMenu,
-  FileItemModDownload,
 ]
 
 const ADAPTER_MARKER = 'data-115master-official-file-list'
@@ -707,77 +697,14 @@ export class NewOfficialFileListMod {
     this.logger.info('新版文件行装配完成', item.n)
   }
 
-  /** 为新版网格创建不挤压原生卡片的可选独立增强层。 */
+  /** 为新版网格仅挂载点击播放与文件夹链接交互（已移除无内容的小火箭按钮与空白弹层）。 */
   private enhanceDetachedItem(
     row: HTMLElement,
     addon: HTMLElement,
     item: OfficialFileItem,
     viewType: Extract<OfficialViewType, 'grid'>,
   ): void {
-    /*
-     * ================================================================================
-     * 步骤4：装配新版独立详情层
-     * ================================================================================
-     * 目标：网格卡片只放小型入口，详情和预览在插件弹层中共存。
-     * 数据源：当前文件项、视图类型和已转换的旧版文件属性。
-     * 操作：
-     * 1) 创建不改变原生尺寸的 Fusion 图标按钮
-     * 2) 创建挂在 body 的独立面板并复用列表增强模块
-     */
-    this.logger.info('开始装配新版独立详情层', viewType, item.n)
-
-    // 4.1 为真实 115 网格文件项建立定位上下文，避免按钮叠到列表右上角。
-    row.setAttribute('data-115master-panel-anchor', viewType)
-    row.setAttribute('data-115master-grid-anchor', '')
-
-    /** 4.2 创建小型按钮，不改变原生卡片或虚拟行尺寸。 */
-    const toggle = document.createElement('button')
-    toggle.type = 'button'
-    toggle.setAttribute('data-115master-grid-toggle', '')
-    toggle.setAttribute('aria-expanded', 'false')
-    toggle.setAttribute('aria-label', `查看 ${item.n} 的 Fusion 详情`)
-    toggle.title = 'Fusion 详情与预览'
-    const toggleIcon = document.createElement('iconify-icon')
-    toggleIcon.noobserver = true
-    toggleIcon.inline = true
-    toggleIcon.icon = officialIcons.rocket
-    toggleIcon.setAttribute('aria-hidden', 'true')
-    toggle.append(toggleIcon)
-    addon.append(toggle)
-
-    /** 4.3 独立面板挂到 body，避免 React 虚拟容器 overflow 裁剪。 */
-    const panel = document.createElement('section')
-    panel.setAttribute('data-115master-grid-panel', '')
-    panel.setAttribute('data-115master-panel-view', viewType)
-    panel.setAttribute('data-115master-file-key', getOfficialFileKey(item))
-    panel.setAttribute('data-115master-name', item.n)
-    panel.setAttribute('aria-label', `${item.n} 的 Fusion 详情与预览`)
-    panel.hidden = true
-    document.body.append(panel)
-
-    const header = document.createElement('header')
-    header.setAttribute('data-115master-grid-panel-header', '')
-    const title = document.createElement('strong')
-    title.textContent = item.n
-    const close = document.createElement('button')
-    close.type = 'button'
-    close.setAttribute('data-115master-grid-close', '')
-    close.setAttribute('aria-label', '关闭 Fusion 详情与预览')
-    close.title = '关闭'
-    const closeIcon = document.createElement('iconify-icon')
-    closeIcon.noobserver = true
-    closeIcon.inline = true
-    closeIcon.icon = officialIcons.close
-    closeIcon.setAttribute('aria-hidden', 'true')
-    close.append(closeIcon)
-    header.append(title, close)
-
-    const content = document.createElement('div')
-    content.setAttribute('data-115master-grid-panel-content', '')
-    panel.append(header, content)
-
     const attributes = toLegacyFileAttributes(item)
-    this.createActions(content, attributes.file_type)
     const scrollBox = this.findScrollBox(row)
     const itemInfo: ItemInfo = {
       avNumber: this.getFileAvNumber(attributes.title),
@@ -790,19 +717,6 @@ export class NewOfficialFileListMod {
       interactionNode: row,
     }
 
-    /*
-     * ================================================================================
-     * 步骤5：拆分原生交互与面板内容生命周期
-     * ================================================================================
-     * 目标：文件名播放立即可用，详情和预览只在用户展开面板后加载。
-     * 数据源：当前原生文件行、独立面板内容和用户功能设置。
-     * 操作：
-     * 1) 立即绑定文件名与文件夹交互
-     * 2) 首次打开面板后挂载资料、预览和下载操作
-     */
-    this.logger.info('开始拆分新版独立面板加载生命周期', item.n)
-
-    /** 5.1 原生文件名交互不能依赖面板是否打开。 */
     const interactionLoader = new FileItemModLoader(
       addon,
       FileListType.list,
@@ -812,51 +726,14 @@ export class NewOfficialFileListMod {
     )
     interactionLoader.load()
 
-    /** 5.2 面板模块只构造不加载，避免隐藏面板阻止可见性回调。 */
-    const panelLoader = new FileItemModLoader(
-      content,
-      FileListType.list,
-      scrollBox,
-      detachedPanelMods,
-      itemInfo,
-    )
-    let panelLoaded = false
-
-    toggle.addEventListener('click', (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-      const opening = panel.hidden
-      document.querySelectorAll<HTMLElement>(GRID_PANEL_SELECTOR).forEach((candidate) => {
-        candidate.hidden = candidate !== panel || !opening
-      })
-      document.querySelectorAll<HTMLButtonElement>(GRID_TOGGLE_SELECTOR).forEach((candidate) => {
-        candidate.setAttribute('aria-expanded', String(candidate === toggle && opening))
-      })
-      panel.hidden = !opening
-      if (opening && !panelLoaded) {
-        this.logger.info('开始加载已展开的新版独立面板', item.n)
-        panelLoaded = true
-        panelLoader.load()
-        this.logger.info('已展开的新版独立面板加载完成', item.n)
-      }
-    })
-    close.addEventListener('click', () => {
-      panel.hidden = true
-      toggle.setAttribute('aria-expanded', 'false')
-      toggle.focus()
-    })
-
     this.enhancedRows.set(row, {
       addon,
-      loaders: [interactionLoader, panelLoader],
+      loaders: [interactionLoader],
       signature: this.getSignature(item, viewType),
       viewType,
     })
-    addon.setAttribute('data-115master-panel-key', getOfficialFileKey(item))
-    panel.setAttribute('data-115master-owner-id', getOfficialFileKey(item))
 
-    this.logger.info('新版独立面板加载生命周期拆分完成', item.n)
-    this.logger.info('新版独立详情层装配完成', viewType, item.n)
+    this.logger.info('新版网格交互装配完成（无小火箭弹层）', item.n)
   }
 
   /** 让 115 自己按行内增强后的真实高度重排虚拟列表。 */
@@ -1198,7 +1075,7 @@ export class NewOfficialFileListMod {
     row: HTMLElement,
     item: OfficialFileItem,
     enhanced: EnhancedRow,
-    gridPanelsByOwner?: ReadonlyMap<string, HTMLElement>,
+    _gridPanelsByOwner?: ReadonlyMap<string, HTMLElement>,
   ): boolean {
     const viewType = this.getViewType(row)
     if (enhanced.viewType !== viewType)
@@ -1206,17 +1083,9 @@ export class NewOfficialFileListMod {
 
     if (viewType === 'grid') {
       const key = getOfficialFileKey(item)
-      const panel = gridPanelsByOwner
-        ? gridPanelsByOwner.get(key)
-        : Array.from(
-            document.querySelectorAll<HTMLElement>(GRID_PANEL_SELECTOR),
-          ).find(candidate => candidate.getAttribute('data-115master-owner-id') === key)
       return enhanced.addon.isConnected
         && enhanced.addon.parentElement === row
         && enhanced.addon.getAttribute('data-115master-file-key') === key
-        && row.getAttribute('data-115master-panel-anchor') === viewType
-        && enhanced.addon.querySelectorAll(GRID_TOGGLE_SELECTOR).length === 1
-        && Boolean(panel?.isConnected)
     }
 
     const attributes = toLegacyFileAttributes(item)

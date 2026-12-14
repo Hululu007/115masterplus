@@ -9,10 +9,22 @@ import {
   JAV_SOURCE,
   normalizeAvNumber,
 } from './jav'
+import { isSourceCoolingDown, runWithSourceLimit } from './sourceRateLimiter'
 
 const logger = appLogger.sub('JavInfoLoader')
-const DEFAULT_HEDGE_DELAY = 1200
-const DEFAULT_SOURCE_WAIT_TIMEOUTS = [5000, 4000, 4000, 4000]
+const DEFAULT_HEDGE_DELAY = 600
+const DEFAULT_SOURCE_WAIT_TIMEOUTS = [3000, 3000, 3000, 3000]
+const FAST_RETURN_SOURCES = new Set<string>([
+  JAV_SOURCE.JAVBUS,
+  JAV_SOURCE.JAVDB,
+  JAV_SOURCE.R18DEV,
+  JAV_SOURCE.AV123,
+  JAV_SOURCE.JAVLIBRARY,
+  JAV_SOURCE.FD2PPV,
+  JAV_SOURCE.FC2OFFICIAL,
+  JAV_SOURCE.AVENTERTAINMENTS,
+  JAV_SOURCE.MGSTAGE,
+])
 const MAX_CONCURRENT_NETWORK_LOADS = 3
 const FALLBACK_UPGRADE_COOLDOWN_MS = 10 * 60 * 1000
 const MERGED_CACHE_PREFIX = 'Fusion'
@@ -32,6 +44,7 @@ export interface LoadJavInfoOptions {
   hedgeDelay?: number
   sourceWaitTimeout?: number
   forceRefresh?: boolean
+  useSourceLimiter?: boolean
   onUpgrade?: (info: JavInfo) => void
   onSourceError?: (source: string, error: unknown) => void
   onSourceTimeout?: (source: string) => void
@@ -366,11 +379,17 @@ async function requestSource(
   avNumber: string,
   onSourceError?: (source: string, error: unknown) => void,
   forceRefresh?: boolean,
+  useSourceLimiter?: boolean,
 ): Promise<SourceResult> {
+  if (useSourceLimiter && isSourceCoolingDown(source.source))
+    return { info: null }
   try {
-    const info = (forceRefresh
-      ? await source.getInfo(avNumber, { forceRefresh: true })
-      : await source.getInfo(avNumber)) ?? null
+    const doFetch = () => forceRefresh
+      ? source.getInfo(avNumber, { forceRefresh: true })
+      : source.getInfo(avNumber)
+    const info = (useSourceLimiter
+      ? await runWithSourceLimit(source.source, doFetch)
+      : await doFetch()) ?? null
     if (info && !isJavInfoForAvNumber(avNumber, info)) {
       logger.warn('番号资料源返回相似番号，继续回退', source.source, avNumber, info.avNumber)
       return { info: null }
@@ -394,6 +413,7 @@ function scheduleSource(
   delay: number,
   onSourceError?: (source: string, error: unknown) => void,
   forceRefresh?: boolean,
+  useSourceLimiter?: boolean,
 ): ScheduledSource {
   let started = false
   let settledResult: SourceResult | undefined
@@ -404,7 +424,7 @@ function scheduleSource(
     const start = () => {
       started = true
       timer = undefined
-      requestSource(source, avNumber, onSourceError, forceRefresh).then((result) => {
+      requestSource(source, avNumber, onSourceError, forceRefresh, useSourceLimiter).then((result) => {
         settledResult = result
         resolve(result)
       })
@@ -527,6 +547,7 @@ export function loadJavInfo(
     options.onSourceError,
     options.onSourceTimeout,
     Boolean(options.forceRefresh),
+    Boolean(options.useSourceLimiter),
   ).finally(() => {
     if (inFlightLoads.get(inflightKey) === task)
       inFlightLoads.delete(inflightKey)
@@ -545,6 +566,7 @@ async function loadJavInfoInternal(
   onSourceError?: (source: string, error: unknown) => void,
   onSourceTimeout?: (source: string) => void,
   forceRefresh = false,
+  useSourceLimiter = false,
 ): Promise<JavInfo | null> {
   const mergedCache = forceRefresh ? null : await javCache.get(`${MERGED_CACHE_PREFIX}:${avNumber}`)
   const mergedInfo = mergedCache?.value ?? null
@@ -670,7 +692,7 @@ async function loadJavInfoInternal(
      */
     logger.info('开始按优先级请求番号资料', avNumber)
     const scheduledSources = sources.map((source, index) =>
-      scheduleSource(source, avNumber, index * hedgeDelay, onSourceError, forceRefresh),
+      scheduleSource(source, avNumber, index * hedgeDelay, onSourceError, forceRefresh, useSourceLimiter),
     )
     const results = [...cachedInfos]
 
@@ -700,8 +722,13 @@ async function loadJavInfoInternal(
         const hasFallbackCover = Boolean(mergedInfo.coverFallbacks?.length)
         const reachedLastSource = index === scheduledSources.length - 1
 
-        /** 3.3 首选源可立即采用；后备源命中时至少等到一张替代封面或全部来源结束。 */
-        if (primarySourceIndex === 0 || hasFallbackCover || reachedLastSource) {
+        /** 3.3 首选源或任一高可信源命中后立即返回；其余未完成源交给后台异步补全演员表与备用封面。 */
+        if (
+          primarySourceIndex === 0
+          || hasFallbackCover
+          || reachedLastSource
+          || FAST_RETURN_SOURCES.has(mergedInfo.source)
+        ) {
           await cacheMergedInfo(avNumber, mergedInfo)
           /** 3.4 提前返回后，未完成的来源（含超时但仍在途的慢首源）在后台继续补全演员表与出场顺序。 */
           const hasPendingSource = scheduledSources.some(item => !item.getSettledResult())

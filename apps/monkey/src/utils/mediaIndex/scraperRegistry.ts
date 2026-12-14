@@ -13,6 +13,7 @@ import { createJavInfoSources, isFd2PpvAvNumber } from '@/utils/jav'
 import { canonicalizeAvNumber } from '@/utils/jav/avNumber'
 import { buildAvNumberQueryVariants, Jav, normalizeAvNumber } from '@/utils/jav/jav'
 import { loadJavInfo } from '@/utils/jav/loadInfo'
+import { markSourceBlocked } from '@/utils/jav/sourceRateLimiter'
 import { appLogger } from '@/utils/logger'
 import { GMRequest } from '@/utils/request/gmRequest'
 import { userSettings } from '@/utils/userSettings'
@@ -22,7 +23,7 @@ const logger = appLogger.sub('ScraperRegistry')
 const gm = new GMRequest()
 const THUMB_REQUEST_TIMEOUT_MS = 6000
 const MIN_THUMB_BYTES = 1500
-const MULTI_VARIANT_SOURCE_WAIT_TIMEOUT_MS = 7500
+const MULTI_VARIANT_SOURCE_WAIT_TIMEOUT_MS = 4500
 
 export interface PosterThumbResource {
   url: string
@@ -194,11 +195,17 @@ function classifySourceError(error: unknown): 'not_found' | 'rate_limited' | 'ch
 /** 联网刮削单个番号元数据并返回结构化结果（用于熔断保护与空结果负缓存） */
 export async function scrapeJavMetaDetailed(
   rawAvNumber: string,
-  options?: { forceRefresh?: boolean, onUpgrade?: (meta: UnifiedMediaMeta) => void },
+  options?: {
+    forceRefresh?: boolean
+    preferredPrimaryOffset?: number
+    onUpgrade?: (meta: UnifiedMediaMeta) => void
+  },
 ): Promise<ScrapeResult> {
   const avNumber = canonicalizeAvNumber(rawAvNumber)
   const sources = createJavInfoSources(avNumber, {
     enableFanza: userSettings.value.enableFanzaSource,
+    preferredPrimaryOffset: options?.preferredPrimaryOffset,
+    skipCoolingDownSources: true,
   })
   const hasQueryVariants = buildAvNumberQueryVariants(avNumber).length > 1
   let rateLimitedReason = ''
@@ -207,6 +214,7 @@ export async function scrapeJavMetaDetailed(
   let timedOutCount = 0
 
   const info = await loadJavInfo(avNumber, sources, {
+    useSourceLimiter: true,
     ...(hasQueryVariants ? { sourceWaitTimeout: MULTI_VARIANT_SOURCE_WAIT_TIMEOUT_MS } : {}),
     ...(options?.forceRefresh ? { forceRefresh: true } : {}),
     ...(options?.onUpgrade
@@ -215,12 +223,19 @@ export async function scrapeJavMetaDetailed(
     onSourceError: (source, error) => {
       const kind = classifySourceError(error)
       const message = error instanceof Error ? error.message : String(error ?? '')
-      if (kind === 'rate_limited' && !rateLimitedReason)
-        rateLimitedReason = `${source}: ${message || 'HTTP 429'}`
-      else if (kind === 'challenge' && !challengeReason)
-        challengeReason = `${source}: ${message || 'Cloudflare 校验'}`
-      else if (kind === 'network_error' && !networkErrorReason)
+      if (kind === 'rate_limited') {
+        markSourceBlocked(source, 'rate_limited')
+        if (!rateLimitedReason)
+          rateLimitedReason = `${source}: ${message || 'HTTP 429'}`
+      }
+      else if (kind === 'challenge') {
+        markSourceBlocked(source, 'challenge')
+        if (!challengeReason)
+          challengeReason = `${source}: ${message || 'Cloudflare 校验'}`
+      }
+      else if (kind === 'network_error' && !networkErrorReason) {
         networkErrorReason = `${source}: ${message || '网络异常'}`
+      }
     },
     onSourceTimeout: () => {
       timedOutCount += 1

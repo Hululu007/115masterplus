@@ -36,6 +36,7 @@ scope.onmessage = (event: MessageEvent<LibraryComputeRequest>) => {
           manualAvBindings: payload.options.manualAvBindings,
           manualCollections: payload.options.manualCollections,
           folderNameLookup: folderNames ? cid => folderNames[cid] : undefined,
+          folderPathLookup: payload.options.folderPaths ? cid => payload.options.folderPaths?.[cid] : undefined,
         },
       )
       publish({ id: payload.id, type: 'aggregate', entries })

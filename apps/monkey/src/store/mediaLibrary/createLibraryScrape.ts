@@ -25,8 +25,9 @@ import {
 } from '@/utils/mediaIndex'
 import { SchedulerError, TaskStatus } from '@/utils/scheduler'
 
-const BG_SCRAPE_MIN_DELAY_MS = 1500
-const BG_SCRAPE_MAX_DELAY_MS = 3000
+const BG_SCRAPE_CONCURRENCY = 3
+const BG_SCRAPE_WORKER_MIN_DELAY_MS = 250
+const BG_SCRAPE_WORKER_MAX_DELAY_MS = 500
 const BG_SCRAPE_CIRCUIT_THRESHOLD = 3
 const BG_SCRAPE_REBUILD_BATCH = 15
 const BG_SCRAPE_REBUILD_INTERVAL_MS = 15000
@@ -199,7 +200,11 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
   async function scrapeEntryByKind(
     entry: LibraryEntry,
     customQuery?: string,
-    options?: { forceRefresh?: boolean, onUpgrade?: (meta: UnifiedMediaMeta) => void },
+    options?: {
+      forceRefresh?: boolean
+      preferredPrimaryOffset?: number
+      onUpgrade?: (meta: UnifiedMediaMeta) => void
+    },
   ): Promise<ScrapeResult> {
     if (isCinemaEntry(entry)) {
       const primaryFile = entry.files[0]
@@ -384,17 +389,22 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
     }
   }
 
-  function getNextBackgroundCandidate(): LibraryEntry | undefined {
-    return ctx.filteredEntries.value.find(isPendingScrapeCandidate)
-      ?? ctx.visibleEntries.value.find(isPendingScrapeCandidate)
-      ?? ctx.filteredEntries.value.find(isPendingEnrichCandidate)
-      ?? ctx.visibleEntries.value.find(isPendingEnrichCandidate)
+  function getNextBackgroundCandidate(activeKeys: ReadonlySet<string>): LibraryEntry | undefined {
+    const canPick = (entry: LibraryEntry) => !activeKeys.has(entry.mediaKey) && isPendingScrapeCandidate(entry)
+    const canEnrich = (entry: LibraryEntry) => !activeKeys.has(entry.mediaKey) && isPendingEnrichCandidate(entry)
+    return ctx.filteredEntries.value.find(canPick)
+      ?? ctx.visibleEntries.value.find(canPick)
+      ?? ctx.filteredEntries.value.find(canEnrich)
+      ?? ctx.visibleEntries.value.find(canEnrich)
   }
 
   async function runBackgroundScrapeLoop(controller: AbortController) {
     let consecutiveBlocks = 0
     let pendingRebuilds = 0
     let lastRebuildAt = Date.now()
+    let taskSeq = 0
+    let circuitOpened = false
+    const activeKeys = new Set<string>()
 
     const flushRebuilds = () => {
       if (pendingRebuilds <= 0)
@@ -404,22 +414,23 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
       ctx.rebuildEntries({ preserveDuplicates: true })
     }
 
-    try {
-      while (!controller.signal.aborted) {
-        while (!controller.signal.aborted && ctx.viewportScrapingKeys.value.size > 0)
+    const isStopped = () => controller.signal.aborted || circuitOpened
+
+    const runWorker = async () => {
+      while (!isStopped()) {
+        while (!isStopped() && ctx.viewportScrapingKeys.value.size > 0)
           await sleepWithAbort(250, controller.signal)
-        if (controller.signal.aborted)
+        if (isStopped())
           break
 
-        const candidate = getNextBackgroundCandidate()
-        if (!candidate) {
-          flushRebuilds()
-          ctx.bgScrapeState.value = 'done'
-          ctx.bgScrapeReason.value = ''
+        const candidate = getNextBackgroundCandidate(activeKeys)
+        if (!candidate)
           break
-        }
 
         const { mediaKey } = candidate
+        activeKeys.add(mediaKey)
+        const preferredPrimaryOffset = taskSeq
+        taskSeq += 1
         const missRef = candidate.externalId || candidate.files[0]?.name || mediaKey
         const isEnrichTask = candidate.meta !== null && needsCinemaMetaEnrichment(candidate.meta)
         if (isEnrichTask)
@@ -429,7 +440,7 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
         try {
           result = isEnrichTask
             ? await enrichCinemaMetaByExternalId(candidate.meta!)
-            : await scrapeEntryByKind(candidate)
+            : await scrapeEntryByKind(candidate, undefined, { preferredPrimaryOffset })
         }
         catch (error) {
           result = {
@@ -438,10 +449,11 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
           }
         }
         finally {
+          activeKeys.delete(mediaKey)
           updateScrapingKeys(mediaKey, false)
         }
 
-        if (controller.signal.aborted)
+        if (controller.signal.aborted || circuitOpened)
           break
 
         ctx.bgScrapeProcessed.value += 1
@@ -467,20 +479,18 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
             addMissedScrapeKey(mediaKey, missRef)
           }
         }
-        else if (result.status === 'challenge') {
-          flushRebuilds()
-          ctx.bgScrapeState.value = 'circuit_open'
-          ctx.bgScrapeReason.value = `触发源站验证，已自动暂停保护（${result.reason}）`
-          ctx.logger.warn('后台刮削触发人机校验熔断', result.reason)
-          break
-        }
-        else if (result.status === 'rate_limited') {
+        else if (result.status === 'challenge' || result.status === 'rate_limited') {
           consecutiveBlocks += 1
+          ctx.attemptedScrapeKeys.add(mediaKey)
           if (consecutiveBlocks >= BG_SCRAPE_CIRCUIT_THRESHOLD) {
+            circuitOpened = true
             flushRebuilds()
             ctx.bgScrapeState.value = 'circuit_open'
-            ctx.bgScrapeReason.value = `连续 ${consecutiveBlocks} 次限流，已自动暂停保护（${result.reason}）`
-            ctx.logger.warn('后台刮削触发限流熔断', result.reason)
+            ctx.bgScrapeReason.value = result.status === 'challenge'
+              ? `连续 ${consecutiveBlocks} 次触发源站验证，已自动暂停保护（${result.reason}）`
+              : `连续 ${consecutiveBlocks} 次限流，已自动暂停保护（${result.reason}）`
+            ctx.logger.warn('后台刮削触发保护熔断', result.status, result.reason)
+            controller.abort()
             break
           }
         }
@@ -488,9 +498,20 @@ export function createLibraryScrape(ctx: LibraryScrapeContext) {
           ctx.attemptedScrapeKeys.add(mediaKey)
         }
 
-        const delayMs = BG_SCRAPE_MIN_DELAY_MS
-          + Math.floor(Math.random() * (BG_SCRAPE_MAX_DELAY_MS - BG_SCRAPE_MIN_DELAY_MS + 1))
+        const delayMs = BG_SCRAPE_WORKER_MIN_DELAY_MS
+          + Math.floor(Math.random() * (BG_SCRAPE_WORKER_MAX_DELAY_MS - BG_SCRAPE_WORKER_MIN_DELAY_MS + 1))
         await sleepWithAbort(delayMs, controller.signal)
+      }
+    }
+
+    try {
+      await Promise.all(
+        Array.from({ length: BG_SCRAPE_CONCURRENCY }, () => runWorker()),
+      )
+      if (!controller.signal.aborted && !circuitOpened) {
+        flushRebuilds()
+        ctx.bgScrapeState.value = 'done'
+        ctx.bgScrapeReason.value = ''
       }
     }
     finally {

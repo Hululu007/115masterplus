@@ -502,6 +502,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       manualAvBindings: manualAvBindings.value,
       manualCollections: manualCollections.value,
       folderNameLookup: (cid: string) => folderPathResolver.getCached(cid)?.name,
+      folderPathLookup: (cid: string) => folderPathResolver.getCached(cid) ?? undefined,
     }
   }
 

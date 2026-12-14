@@ -173,6 +173,31 @@ function collectFolderNames(
   return folderNames
 }
 
+function collectFolderPaths(
+  videos: IndexedVideo[],
+  lookup?: AggregateLibraryOptions['folderPathLookup'],
+): Record<string, { name: string, fullPath?: string, ancestorCids?: string[] }> | undefined {
+  if (!lookup)
+    return undefined
+  const folderPaths: Record<string, { name: string, fullPath?: string, ancestorCids?: string[] }> = {}
+  const seen = new Set<string>()
+  for (const video of videos) {
+    const cid = video.cid?.trim()
+    if (!cid || cid === '0' || seen.has(cid))
+      continue
+    seen.add(cid)
+    const info = lookup(cid)
+    if (info) {
+      folderPaths[cid] = {
+        name: info.name,
+        ...(info.fullPath ? { fullPath: info.fullPath } : {}),
+        ...(info.ancestorCids?.length ? { ancestorCids: [...info.ancestorCids] } : {}),
+      }
+    }
+  }
+  return folderPaths
+}
+
 function serializeAggregateOptions(
   videos: IndexedVideo[],
   options?: AggregateLibraryOptions,
@@ -188,6 +213,7 @@ function serializeAggregateOptions(
     ...(options?.manualAvBindings ? { manualAvBindings: toPlainRecord<string>(options.manualAvBindings) } : {}),
     ...(plainManualCollections ? { manualCollections: plainManualCollections } : {}),
     ...(options?.folderNameLookup ? { folderNames: collectFolderNames(videos, options.folderNameLookup) } : {}),
+    ...(options?.folderPathLookup ? { folderPaths: collectFolderPaths(videos, options.folderPathLookup) } : {}),
   }
 }
 

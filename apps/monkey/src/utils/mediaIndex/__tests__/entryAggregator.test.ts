@@ -94,3 +94,102 @@ describe('aggregateLibraryEntries 同目录相似前缀剧集聚合', () => {
     expect(keys).not.toContain('tv:三十而已')
   })
 })
+
+describe('aggregateLibraryEntries 嵌套通用子目录合集归拢', () => {
+  it('将「《合集名》 / 视频」与「《合集名》 / 视频 / 视频」下的无番号视频归拢为同一合集并使用外层目录名', () => {
+    const collectionName = '《高端 泄密》 推特流量爆表女神御姐 「特莱莎LYAINEVAN」 大胆私密露脸自拍视图集 观赏性撸点极高57P+64V'
+    const folderPaths = {
+      'vid-1': {
+        name: '视频',
+        fullPath: `根目录 / ${collectionName} / 视频`,
+        ancestorCids: ['0', 'col-1', 'vid-1'],
+      },
+      'vid-2': {
+        name: '视频',
+        fullPath: `根目录 / ${collectionName} / 视频 / 视频`,
+        ancestorCids: ['0', 'col-1', 'vid-1', 'vid-2'],
+      },
+    }
+
+    const entries = aggregateLibraryEntries(
+      [
+        makeVideo({ fid: 'f1', name: 'jav20s8.com -googlewk.com (9).MP4', cid: 'vid-1' }),
+        makeVideo({ fid: 'f2', name: 'jav20s8.com -googlewk.com (9).MOV', cid: 'vid-1' }),
+        makeVideo({ fid: 'f3', name: 'jav20s8.com -googlewk.com (8).MP4', cid: 'vid-2' }),
+        makeVideo({ fid: 'f4', name: 'jav20s8.com -googlewk.com (50).MOV', cid: 'vid-2' }),
+      ],
+      new Map(),
+      {},
+      {
+        folderNameLookup: cid => folderPaths[cid as keyof typeof folderPaths]?.name,
+        folderPathLookup: cid => folderPaths[cid as keyof typeof folderPaths],
+      },
+    )
+
+    expect(entries).toHaveLength(1)
+    expect(entries[0]?.mediaKey).toBe('collection:col-1')
+    expect(entries[0]?.kind).toBe('collection')
+    expect(entries[0]?.meta?.title).toBe(collectionName)
+    expect(entries[0]?.files.map(file => file.fid).sort()).toEqual(['f1', 'f2', 'f3', 'f4'])
+  })
+
+  it('系统根目录或云下载下的「视频」目录不会误聚合成合集', () => {
+    const folderPaths = {
+      'root-video': {
+        name: '视频',
+        fullPath: '根目录 / 视频',
+        ancestorCids: ['0', 'root-video'],
+      },
+      'dl-video': {
+        name: '视频',
+        fullPath: '根目录 / 云下载 / 视频',
+        ancestorCids: ['0', 'dl', 'dl-video'],
+      },
+    }
+
+    const entries = aggregateLibraryEntries(
+      [
+        makeVideo({ fid: 'r1', name: 'clip-a.mp4', cid: 'root-video' }),
+        makeVideo({ fid: 'r2', name: 'clip-b.mp4', cid: 'root-video' }),
+        makeVideo({ fid: 'd1', name: 'clip-c.mp4', cid: 'dl-video' }),
+        makeVideo({ fid: 'd2', name: 'clip-d.mp4', cid: 'dl-video' }),
+      ],
+      new Map(),
+      {},
+      {
+        folderNameLookup: cid => folderPaths[cid as keyof typeof folderPaths]?.name,
+        folderPathLookup: cid => folderPaths[cid as keyof typeof folderPaths],
+      },
+    )
+
+    expect(entries).toHaveLength(4)
+    expect(entries.every(item => item.kind !== 'collection')).toBe(true)
+  })
+
+  it('将外层合集目录加入 ungroupedCids 后会拆分为独立视频', () => {
+    const folderPaths = {
+      'vid-1': {
+        name: '视频',
+        fullPath: '根目录 / 某合集 / 视频',
+        ancestorCids: ['0', 'col-1', 'vid-1'],
+      },
+    }
+
+    const entries = aggregateLibraryEntries(
+      [
+        makeVideo({ fid: 'f1', name: 'jav20s8.com -googlewk.com (9).MP4', cid: 'vid-1' }),
+        makeVideo({ fid: 'f2', name: 'jav20s8.com -googlewk.com (8).MP4', cid: 'vid-1' }),
+      ],
+      new Map(),
+      {},
+      {
+        ungroupedCids: new Set(['col-1']),
+        folderNameLookup: cid => folderPaths[cid as keyof typeof folderPaths]?.name,
+        folderPathLookup: cid => folderPaths[cid as keyof typeof folderPaths],
+      },
+    )
+
+    expect(entries).toHaveLength(2)
+    expect(entries.every(item => item.kind !== 'collection')).toBe(true)
+  })
+})
