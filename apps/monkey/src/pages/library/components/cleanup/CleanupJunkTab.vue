@@ -294,7 +294,7 @@
         v-for="item in renderedJunkItems"
         :key="item.fid"
         :data-drag-select-key="item.fid"
-        class="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs transition-colors"
+        class="group/row flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs transition-colors"
         :class="selectedJunkFids.has(item.fid)
           ? 'border-[#F43F5E]/35 bg-[#F43F5E]/[0.08]'
           : 'border-white/[0.06] bg-[#18181B] hover:bg-[#27272A]'"
@@ -372,38 +372,41 @@
               排除目录
             </Button>
           </template>
-          <Button
-            v-if="item.isVideo && item.pickCode"
-            size="xs"
-            variant="ghost"
-            class="rounded-full"
-            @click="emit('playVideo', item.pickCode)"
-          >
-            <Icon :name="I.PLAY" class="text-xs" />
-            <span>播放</span>
-          </Button>
-          <Button
+          <div
             v-if="item.isVideo"
-            size="xs"
-            variant="ghost"
-            class="rounded-full"
-            title="编辑 115 标签"
-            @click="emit('editTags', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
+            class="pointer-events-none flex items-center gap-1 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
           >
-            <Icon :name="I.TAG" class="text-xs" />
-            <span>标签</span>
-          </Button>
-          <Button
-            v-if="item.isVideo"
-            size="xs"
-            variant="ghost"
-            class="rounded-full"
-            title="重命名视频"
-            @click="emit('renameFile', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
-          >
-            <Icon :name="I.RENAME" class="text-xs" />
-            <span>改名</span>
-          </Button>
+            <Button
+              v-if="item.pickCode"
+              size="xs"
+              variant="ghost"
+              class="rounded-full"
+              @click="emit('playVideo', item.pickCode)"
+            >
+              <Icon :name="I.PLAY" class="text-xs" />
+              <span>播放</span>
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              class="rounded-full"
+              title="编辑 115 标签"
+              @click="emit('editTags', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
+            >
+              <Icon :name="I.TAG" class="text-xs" />
+              <span>标签</span>
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              class="rounded-full"
+              title="重命名视频"
+              @click="emit('renameFile', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
+            >
+              <Icon :name="I.RENAME" class="text-xs" />
+              <span>改名</span>
+            </Button>
+          </div>
           <Button
             v-if="item.category === 'junkFolder'"
             size="xs"

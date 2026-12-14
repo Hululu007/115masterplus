@@ -154,7 +154,7 @@
               v-for="candidate in group.files"
               :key="candidate.fid"
               :data-drag-select-key="candidate.fid"
-              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition-colors"
+              class="group/row flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition-colors"
               :class="selectedFids.has(candidate.fid)
                 ? 'border-[#F43F5E]/35 bg-[#F43F5E]/[0.08]'
                 : candidate.recommendedKeep
@@ -211,38 +211,40 @@
               </label>
 
               <div class="flex shrink-0 items-center gap-1">
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  class="rounded-full"
-                  title="播放预览"
-                  @click="playCandidate(candidate.pickCode)"
-                >
-                  <Icon :name="I.PLAY" class="text-xs" />
-                  <span>播放</span>
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  class="rounded-full"
-                  :disabled="deleting"
-                  title="编辑 115 标签"
-                  @click="editCandidateTags(candidate)"
-                >
-                  <Icon :name="I.TAG" class="text-xs" />
-                  <span>标签</span>
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  class="rounded-full"
-                  :disabled="deleting"
-                  title="重命名视频"
-                  @click="renameCandidateFile(candidate)"
-                >
-                  <Icon :name="I.RENAME" class="text-xs" />
-                  <span>改名</span>
-                </Button>
+                <div class="pointer-events-none flex items-center gap-1 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    class="rounded-full"
+                    title="播放预览"
+                    @click="playCandidate(candidate.pickCode)"
+                  >
+                    <Icon :name="I.PLAY" class="text-xs" />
+                    <span>播放</span>
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    class="rounded-full"
+                    :disabled="deleting"
+                    title="编辑 115 标签"
+                    @click="editCandidateTags(candidate)"
+                  >
+                    <Icon :name="I.TAG" class="text-xs" />
+                    <span>标签</span>
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    class="rounded-full"
+                    :disabled="deleting"
+                    title="重命名视频"
+                    @click="renameCandidateFile(candidate)"
+                  >
+                    <Icon :name="I.RENAME" class="text-xs" />
+                    <span>改名</span>
+                  </Button>
+                </div>
                 <Button
                   size="xs"
                   variant="ghost"

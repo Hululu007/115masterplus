@@ -3,7 +3,7 @@
     aria-label="演员个人资料"
     class="w-full shrink-0 lg:sticky lg:top-20 lg:w-72 lg:self-start xl:w-80"
   >
-    <div class="bg-base-200/55 border-base-content/8 relative overflow-hidden rounded-3xl border">
+    <div class="bg-base-200/55 border-base-content/8 relative flex max-h-[calc(100dvh-6rem)] flex-col overflow-hidden rounded-3xl border lg:max-h-[calc(100dvh-6.5rem)]">
       <!-- 氛围模糊底图 -->
       <div
         v-if="avatarSrc"
@@ -12,7 +12,7 @@
       />
       <div class="from-base-200/30 via-base-200/80 to-base-200 pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b" />
 
-      <div class="relative flex flex-col gap-4 p-4">
+      <div class="actor-profile-scroll relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4">
         <!-- 顶部工具按钮 -->
         <div class="flex items-center justify-between gap-2">
           <span class="text-base-content/55 text-[11px] font-medium tracking-wide">
@@ -559,20 +559,70 @@ const actorEntries = computed(() => {
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
 })
 
-/** 同本人合作次数最多的其他演员（本库内统计，前 8 位） */
+/** 同本人合作次数最多的其他演员（本库内统计，前 8 位；排除本人及全部曾用名） */
 const coStars = computed(() => {
-  const selfKey = actorKey.value
+  const selfKeys = new Set<string>()
+  const addSelfName = (raw?: string) => {
+    const trimmed = raw?.trim()
+    if (!trimmed)
+      return
+    const rawKey = normalizeActressName(trimmed) || trimmed.toLowerCase()
+    const mergeKey = normalizeActorMergeKey(trimmed)
+    if (rawKey)
+      selfKeys.add(rawKey)
+    if (mergeKey)
+      selfKeys.add(mergeKey)
+  }
+
+  addSelfName(actorKey.value)
+  addSelfName(normalizedName.value)
+  addSelfName(displayName.value)
+  addSelfName(props.actorName)
+  for (const alias of actorStat.value?.aliases ?? [])
+    addSelfName(alias)
+  for (const alias of profile.value?.aliases ?? [])
+    addSelfName(alias)
+
+  for (const candidate of [actorStat.value?.key, displayName.value, props.actorName]) {
+    if (!candidate)
+      continue
+    const group = store.getActorMergeGroup(candidate)
+    if (!group)
+      continue
+    selfKeys.add(group.id)
+    addSelfName(group.canonical)
+    for (const alias of group.aliases)
+      addSelfName(alias)
+  }
+
   const counts = new Map<string, { name: string, count: number }>()
   for (const entry of actorEntries.value) {
+    const seenInEntry = new Set<string>()
     for (const actor of entry.meta?.actors ?? []) {
-      const key = normalizeActressName(actor.name) || actor.name.trim().toLowerCase()
-      if (!key || key === selfKey || store.isActorHidden(key))
+      const rawKey = normalizeActressName(actor.name) || actor.name.trim().toLowerCase()
+      const mergeKey = normalizeActorMergeKey(actor.name)
+      if (!rawKey && !mergeKey)
         continue
-      const hit = counts.get(key)
+      const group = store.getActorMergeGroup(actor.name)
+      if (
+        (rawKey && selfKeys.has(rawKey))
+        || (mergeKey && selfKeys.has(mergeKey))
+        || (group && selfKeys.has(group.id))
+      ) {
+        continue
+      }
+
+      const resolvedKey = group?.id || rawKey || mergeKey
+      const resolvedName = group?.canonical || actor.name
+      if (!resolvedKey || seenInEntry.has(resolvedKey) || store.isActorHidden(resolvedKey))
+        continue
+      seenInEntry.add(resolvedKey)
+
+      const hit = counts.get(resolvedKey)
       if (hit)
         hit.count += 1
       else
-        counts.set(key, { name: actor.name, count: 1 })
+        counts.set(resolvedKey, { name: resolvedName, count: 1 })
     }
   }
   return Array.from(counts.values())
@@ -1092,3 +1142,14 @@ onUnmounted(() => {
   worksController = null
 })
 </script>
+
+<style scoped>
+.actor-profile-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.actor-profile-scroll::-webkit-scrollbar {
+  display: none;
+}
+</style>

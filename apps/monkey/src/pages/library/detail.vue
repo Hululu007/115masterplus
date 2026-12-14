@@ -536,8 +536,7 @@
       <div class="mx-auto flex w-full max-w-7xl flex-col gap-8 pt-6">
         <!-- 演员横排 -->
         <DetailActorsRow
-          v-if="entry.meta?.actors?.length"
-          :actors="entry.meta.actors"
+          :actors="entry.meta?.actors ?? []"
           :media-key="entry.mediaKey"
           :is-cinema="isCinemaCover"
           @open-actor="(name: string, event?: MouseEvent) => openActorInLibrary(name, event)"

@@ -34,8 +34,17 @@ export function createJavInfoSources(
     new AVEntertainments(),
   ]
 
-  if (isFd2PpvAvNumber(avNumber))
-    return [new Fd2Ppv(), new Fc2Official(), ...baseSources]
+  if (isFd2PpvAvNumber(avNumber)) {
+    return [
+      new Fd2Ppv(),
+      new Fc2Official(),
+      new Av123(),
+      new JavDB(),
+      new MissAV(),
+      new Jav321(),
+      new AvBase(),
+    ]
+  }
 
   if (isAvEntertainmentsAvNumber(avNumber)) {
     return [

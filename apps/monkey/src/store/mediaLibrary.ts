@@ -16,6 +16,7 @@ import type {
   LibraryIndex,
   LibraryView,
   ManualCollection,
+  ManualEntryActorsMap,
   ManualMultiPartMap,
   MediaPlaylist,
   MediaPlaylistItem,
@@ -42,11 +43,13 @@ import { appLogger } from '@/utils/logger'
 import {
   ACTOR_MERGE_GROUPS_STORAGE_KEY,
   addEntriesToMediaPlaylist,
+  addManualEntryActors,
   aggregateLibraryEntries,
   aggregateLibraryEntriesAsync,
   analyzeDuplicateGroupsInWorker,
   appendFidsToManualCollection,
   applyBatchPlaylistSelection,
+  applyManualEntryActors,
   buildLibraryIndex,
   buildPlaylistMembershipIndex,
   buildWatchHistoryIndex,
@@ -70,6 +73,7 @@ import {
   isLtxFileName,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
   MANUAL_COLLECTIONS_STORAGE_KEY,
+  MANUAL_ENTRY_ACTORS_STORAGE_KEY,
   MANUAL_MULTI_PART_STORAGE_KEY,
   MANUAL_NOT_MULTI_PART_STORAGE_KEY,
   MEDIA_PLAYLISTS_STORAGE_KEY,
@@ -83,6 +87,7 @@ import {
   recordWatchHistoryToStorage,
   removeEntriesFromMediaPlaylist,
   removeFidsFromManualCollection,
+  removeManualEntryActor,
   removeNonJunkFiles,
   removeNonJunkFolders,
   removeWatchHistoryRecords,
@@ -92,6 +97,7 @@ import {
   sanitizeCollectionCustomMeta,
   sanitizeManualAvBindings,
   sanitizeManualCollections,
+  sanitizeManualEntryActorsMap,
   sanitizeManualMultiPartMap,
   sanitizeManualNotMultiPartKeys,
   sanitizeMediaPlaylists,
@@ -217,6 +223,10 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   const sanitizedManualNotMultiPart = sanitizeManualNotMultiPartKeys(manualNotMultiPartKeys.value)
   if (JSON.stringify(sanitizedManualNotMultiPart) !== JSON.stringify(manualNotMultiPartKeys.value))
     manualNotMultiPartKeys.value = sanitizedManualNotMultiPart
+  const manualEntryActorsMap = useStorage<ManualEntryActorsMap>(MANUAL_ENTRY_ACTORS_STORAGE_KEY, {})
+  const sanitizedManualEntryActors = sanitizeManualEntryActorsMap(manualEntryActorsMap.value)
+  if (JSON.stringify(sanitizedManualEntryActors) !== JSON.stringify(manualEntryActorsMap.value))
+    manualEntryActorsMap.value = sanitizedManualEntryActors
   const customActorMerges = useStorage<CustomActorMergeGroup[]>(ACTOR_MERGE_GROUPS_STORAGE_KEY, [])
   const sanitizedActorMerges = sanitizeActorMergeGroups(customActorMerges.value)
   if (JSON.stringify(sanitizedActorMerges) !== JSON.stringify(customActorMerges.value))
@@ -496,8 +506,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
   }
 
   function commitEntries(nextEntries: LibraryEntry[], options: { preserveDuplicates?: boolean } = {}) {
-    const nextIndex = buildLibraryIndex(nextEntries, actorWorks.value, customActorMerges.value)
-    entries.value = nextEntries
+    const enrichedEntries = applyManualEntryActors(nextEntries, manualEntryActorsMap.value)
+    const nextIndex = buildLibraryIndex(enrichedEntries, actorWorks.value, customActorMerges.value)
+    entries.value = enrichedEntries
     libraryIndex.value = nextIndex
     if (!options.preserveDuplicates) {
       duplicateStale.value = true
@@ -1764,6 +1775,26 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
         ])
       }
       duplicateStale.value = true
+    },
+    getEntryManualActors: (mediaKey: string) => {
+      return manualEntryActorsMap.value[mediaKey.trim()] ?? []
+    },
+    addEntryActors: (mediaKey: string, names: string[]) => {
+      const { nextMap, added } = addManualEntryActors(manualEntryActorsMap.value, mediaKey, names)
+      if (added.length === 0)
+        return []
+      manualEntryActorsMap.value = nextMap
+      rebuildEntries({ preserveDuplicates: true })
+      void actorAndNotes.matchSpecificActorAvatars(added)
+      return added
+    },
+    removeEntryManualActor: (mediaKey: string, actorName: string) => {
+      const { nextMap, removed } = removeManualEntryActor(manualEntryActorsMap.value, mediaKey, actorName)
+      if (!removed)
+        return false
+      manualEntryActorsMap.value = nextMap
+      rebuildEntries({ preserveDuplicates: true })
+      return true
     },
     startBackgroundScrape,
     pauseBackgroundScrape,

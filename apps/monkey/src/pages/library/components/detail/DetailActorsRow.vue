@@ -1,9 +1,9 @@
 <template>
-  <section v-if="displayActors.length" class="flex flex-col gap-3">
+  <section class="flex flex-col gap-3">
     <h2 class="text-base-content text-base font-semibold">
       演员
     </h2>
-    <div class="flex flex-wrap gap-3">
+    <div class="flex flex-wrap items-center gap-3">
       <div
         v-for="actor in displayActors"
         :key="actor.name"
@@ -65,6 +65,78 @@
           </span>
         </button>
       </div>
+
+      <!-- 手动添加演员入口与输入联想 -->
+      <div v-if="!addingActor" class="inline-flex">
+        <button
+          type="button"
+          class="text-base-content/55 hover:text-primary hover:border-primary/45 border-base-content/20 inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-dashed px-3.5 text-xs font-medium transition-colors"
+          title="手动添加参演演员（支持输入多个，逗号分隔）"
+          @click="startAddActor"
+        >
+          <Icon :name="I.PLUS" class="text-sm" />
+          <span>添加演员</span>
+        </button>
+      </div>
+      <div v-else class="relative inline-flex items-center gap-1.5">
+        <input
+          v-model="actorDraft"
+          type="text"
+          class="input input-sm input-bordered bg-base-100/80 w-48 rounded-full px-3.5 text-xs sm:w-56"
+          placeholder="输入演员名（逗号分隔可填多个）"
+          autofocus
+          @keydown.enter.prevent="commitManualActors"
+          @keydown.esc.prevent="cancelAddActor"
+          @blur="handleInputBlur"
+        >
+        <button
+          type="button"
+          class="btn btn-primary btn-sm rounded-full px-3 text-xs"
+          @mousedown.prevent
+          @click="commitManualActors"
+        >
+          添加
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm btn-circle text-base-content/60"
+          aria-label="取消添加演员"
+          @mousedown.prevent
+          @click="cancelAddActor"
+        >
+          <Icon :name="I.CLOSE" class="text-xs" />
+        </button>
+
+        <div
+          v-if="actorSuggestions.length > 0"
+          class="bg-base-200 border-base-content/10 absolute top-full left-0 z-30 mt-1.5 flex w-64 flex-col gap-0.5 rounded-2xl border p-1.5 shadow-xl"
+        >
+          <button
+            v-for="stat in actorSuggestions"
+            :key="stat.key"
+            type="button"
+            class="hover:bg-base-content/10 flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs transition-colors"
+            @mousedown.prevent
+            @click="selectSuggestion(stat.name)"
+          >
+            <img
+              v-if="stat.avatarUrl"
+              :src="stat.avatarUrl"
+              :alt="stat.name"
+              referrerpolicy="no-referrer"
+              class="size-6 shrink-0 rounded-full object-cover object-top"
+            >
+            <span
+              v-else
+              class="bg-base-content/10 text-base-content/65 flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
+            >
+              {{ stat.name.slice(0, 1) }}
+            </span>
+            <span class="min-w-0 flex-1 truncate font-medium">{{ stat.name }}</span>
+            <span class="text-base-content/45 shrink-0 text-[10px] tabular-nums">{{ stat.count }} 部</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <ActionMenu
@@ -78,7 +150,7 @@
 </template>
 
 <script setup lang="ts">
-import type { ActionMenuGroup } from '@115master/ui'
+import type { ActionMenuGroup, ActionMenuItem } from '@115master/ui'
 import type { MediaActor } from '@/utils/mediaIndex'
 import { ActionMenu } from '@115master/ui'
 import { computed, h, ref, shallowRef, watch } from 'vue'
@@ -104,6 +176,8 @@ const failedAvatarUrls = ref(new Set<string>())
 const actorMenuOpen = shallowRef(false)
 const actorMenuTarget = shallowRef<MediaActor | null>(null)
 const actorMenuPosition = shallowRef({ x: 0, y: 0 })
+const addingActor = shallowRef(false)
+const actorDraft = shallowRef('')
 
 interface DisplayActorItem extends MediaActor {
   aliases: string[]
@@ -153,6 +227,8 @@ watch(
 
 watch(() => props.mediaKey, () => {
   failedAvatarUrls.value = new Set()
+  addingActor.value = false
+  actorDraft.value = ''
 })
 
 watch(() => store.customAvatarUrls, () => {
@@ -231,24 +307,145 @@ function actorActionIcon(name: (typeof I)[keyof typeof I]) {
   return () => h(Icon, { name, class: 'text-base' })
 }
 
+function startAddActor() {
+  actorDraft.value = ''
+  addingActor.value = true
+}
+
+function cancelAddActor() {
+  addingActor.value = false
+  actorDraft.value = ''
+}
+
+function commitManualActors() {
+  const names = actorDraft.value
+    .split(/[,，、]/)
+    .map(item => item.trim())
+    .filter(Boolean)
+  if (names.length === 0) {
+    cancelAddActor()
+    return
+  }
+  const added = store.addEntryActors(props.mediaKey, names)
+  cancelAddActor()
+  if (added.length > 0)
+    toast.success(`已添加参演演员：${added.join('、')}`)
+  else
+    toast.info('该演员已在参演列表中')
+}
+
+function selectSuggestion(name: string) {
+  const added = store.addEntryActors(props.mediaKey, [name])
+  cancelAddActor()
+  if (added.length > 0)
+    toast.success(`已添加参演演员：${added.join('、')}`)
+  else
+    toast.info('该演员已在参演列表中')
+}
+
+function handleInputBlur() {
+  if (!actorDraft.value.trim())
+    cancelAddActor()
+}
+
+const existingActorKeySet = computed(() =>
+  new Set(
+    displayActors.value
+      .map(actor => normalizeActressName(actor.name) || actor.name.trim().toLowerCase())
+      .filter(Boolean),
+  ),
+)
+
+const manualActorKeySet = computed(() =>
+  new Set(
+    store.getEntryManualActors(props.mediaKey)
+      .map(name => normalizeActressName(name) || name.trim().toLowerCase())
+      .filter(Boolean),
+  ),
+)
+
+const actorSuggestions = computed(() => {
+  if (props.isCinema)
+    return []
+  const raw = actorDraft.value.trim().toLowerCase()
+  if (!raw)
+    return []
+  const parts = raw.split(/[,，、]/)
+  const activeQuery = (parts[parts.length - 1] ?? '').trim()
+  if (!activeQuery)
+    return []
+  const normalized = normalizeActressName(activeQuery)
+  return store.libraryIndex.actorStats
+    .filter((stat) => {
+      if (existingActorKeySet.value.has(stat.key))
+        return false
+      const names = [stat.name, ...stat.aliases]
+      return names.some((name) => {
+        if (name.toLowerCase().includes(activeQuery))
+          return true
+        return Boolean(normalized) && normalizeActressName(name).includes(normalized)
+      })
+    })
+    .slice(0, 8)
+})
+
+function handleRemoveManualActor(actorName: string) {
+  if (store.removeEntryManualActor(props.mediaKey, actorName))
+    toast.success(`已移除手动演员「${actorName}」`)
+}
+
 const actorMenuGroups = computed<ActionMenuGroup[]>(() => {
   const target = actorMenuTarget.value
   if (!target)
     return []
+  const targetNormalized = normalizeActressName(target.name) || target.name.trim().toLowerCase()
+  const isManual = manualActorKeySet.value.has(targetNormalized)
+
   if (props.isCinema) {
-    return [
-      [
-        {
-          id: 'open-actor-works',
-          label: '查看该演员参演院线作品',
-          leading: actorActionIcon(I.LIBRARY),
-          onSelect: () => emit('openActor', target.name),
-        },
-      ],
+    const cinemaItems: ActionMenuItem[] = [
+      {
+        id: 'open-actor-works',
+        label: '查看该演员参演院线作品',
+        leading: actorActionIcon(I.LIBRARY),
+        onSelect: () => emit('openActor', target.name),
+      },
     ]
+    if (isManual) {
+      return [
+        cinemaItems,
+        [
+          {
+            id: 'remove-manual-actor',
+            label: '移除手动演员',
+            tone: 'destructive',
+            leading: actorActionIcon(I.DELETE),
+            onSelect: () => handleRemoveManualActor(target.name),
+          },
+        ],
+      ]
+    }
+    return [cinemaItems]
   }
   const favorited = isActorFavorite(target.name)
   const hidden = isActorHidden(target.name)
+
+  const secondaryGroup = [
+    {
+      id: 'toggle-actor-hidden',
+      label: hidden ? '取消隐藏' : '隐藏演员',
+      leading: actorActionIcon(hidden ? I.VIEW : I.PREVIEW_OFF),
+      onSelect: () => handleToggleActorHidden(target.name),
+    },
+    ...(isManual
+      ? [{
+          id: 'remove-manual-actor',
+          label: '移除手动演员',
+          tone: 'destructive' as const,
+          leading: actorActionIcon(I.DELETE),
+          onSelect: () => handleRemoveManualActor(target.name),
+        }]
+      : []),
+  ]
 
   return [
     [
@@ -271,14 +468,7 @@ const actorMenuGroups = computed<ActionMenuGroup[]>(() => {
         onSelect: () => store.openAvatarPicker({ name: target.name, avatarUrl: target.avatarUrl }),
       },
     ],
-    [
-      {
-        id: 'toggle-actor-hidden',
-        label: hidden ? '取消隐藏' : '隐藏演员',
-        leading: actorActionIcon(hidden ? I.VIEW : I.PREVIEW_OFF),
-        onSelect: () => handleToggleActorHidden(target.name),
-      },
-    ],
+    secondaryGroup,
   ]
 })
 </script>

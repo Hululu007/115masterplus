@@ -136,6 +136,14 @@ export {
   analyzeDuplicateGroupsInWorker,
 } from './libraryComputeClient'
 export {
+  addManualEntryActors,
+  applyManualEntryActors,
+  MANUAL_ENTRY_ACTORS_STORAGE_KEY,
+  removeManualEntryActor,
+  sanitizeManualEntryActorsMap,
+} from './manualEntryActorsStore'
+export type { ManualEntryActorsMap } from './manualEntryActorsStore'
+export {
   MANUAL_AV_BINDINGS_STORAGE_KEY,
   normalizeManualAvNumber,
   sanitizeManualAvBindings,

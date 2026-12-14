@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Av123 } from '../av123'
 import { buildAvNumberQueryVariants, isSameAvNumber, JAV_SOURCE } from '../jav'
 import { R18Dev } from '../r18Dev'
+import { createJavInfoSources } from '../sources'
 
 describe('mgs 3-digit prefix fallback', () => {
   it('appends stripped prefix variants after the full AV number', () => {
@@ -99,5 +100,20 @@ describe('r18Dev API client', () => {
       raw: 'https://pics.dmm.co.jp/1.jpg',
       thumbnail: 'https://pics.dmm.co.jp/1s.jpg',
     }])
+  })
+})
+
+describe('fc2-ppv source ordering', () => {
+  it('prioritizes 123AV and skips non-FC2 sources', () => {
+    const sources = createJavInfoSources('FC2-PPV-2257439').map(item => item.source)
+    expect(sources).toEqual([
+      JAV_SOURCE.FD2PPV,
+      JAV_SOURCE.FC2OFFICIAL,
+      JAV_SOURCE.AV123,
+      JAV_SOURCE.JAVDB,
+      JAV_SOURCE.MISSAV,
+      JAV_SOURCE.JAV321,
+      JAV_SOURCE.AVBASE,
+    ])
   })
 })
