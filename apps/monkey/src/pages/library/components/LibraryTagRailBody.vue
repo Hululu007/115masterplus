@@ -124,17 +124,17 @@
       <button
         type="button"
         class="mb-2 flex h-8.5 w-full items-center justify-between gap-2 rounded-xl border border-transparent px-2.5 text-left text-xs transition-colors"
-        :class="!store.filter.driveLabel && !store.filter.autoTag && !store.filter.genre
+        :class="!activeDriveLabel && !activeAutoTag && !activeGenre
           ? 'bg-primary/15 border-primary/25 text-base-content font-medium'
           : 'text-base-content/75 hover:bg-base-content/5'"
         @click="handleSelectAllWorks"
       >
         <span class="flex min-w-0 items-center gap-2">
           <span class="bg-base-content/30 size-2 shrink-0 rounded-full" />
-          <span class="truncate">全部作品</span>
+          <span class="truncate">{{ isActorsRoute ? '全部演员' : '全部作品' }}</span>
         </span>
         <span class="text-base-content/45 shrink-0 text-[11px] tabular-nums">
-          {{ store.totalVisibleEntryCount }}
+          {{ isActorsRoute ? visibleActorTotalCount : store.totalVisibleEntryCount }}
         </span>
       </button>
 
@@ -200,7 +200,7 @@
               :key="item.id"
               type="button"
               class="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors"
-              :class="store.filter.driveLabel === item.id
+              :class="activeDriveLabel === item.id
                 ? 'bg-primary/15 border-primary/35 text-base-content font-medium'
                 : 'border-base-content/8 bg-base-content/4 text-base-content/75 hover:border-base-content/15 hover:bg-base-content/8 hover:text-base-content'"
               @click="handleSelectLabel(item.id)"
@@ -246,7 +246,7 @@
             :key="item.id"
             type="button"
             class="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors"
-            :class="store.filter.autoTag === item.id
+            :class="activeAutoTag === item.id
               ? 'bg-primary/15 border-primary/35 text-base-content font-medium'
               : 'border-base-content/8 bg-base-content/4 text-base-content/75 hover:border-base-content/15 hover:bg-base-content/8 hover:text-base-content'"
             :title="item.description"
@@ -298,7 +298,7 @@
                 :key="item.name"
                 type="button"
                 class="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors"
-                :class="store.filter.genre === item.name
+                :class="activeGenre === item.name
                   ? 'bg-primary/15 border-primary/35 text-base-content font-medium'
                   : 'border-base-content/8 bg-base-content/4 text-base-content/75 hover:border-base-content/15 hover:bg-base-content/8 hover:text-base-content'"
                 @click="handleSelectGenre(item.name)"
@@ -458,6 +458,7 @@ import { I, Icon } from '@/icons'
 import TagFormContent from '@/pages/tags/TagFormContent'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
+import { useActorFilter } from './actorFilter'
 import { groupGenres } from './genreGroups'
 import {
   filterAutoTagFacets,
@@ -482,9 +483,24 @@ const tagTabs: ReadonlyArray<{ value: TagRailTab, label: string }> = [
 const route = useRoute()
 const router = useRouter()
 const store = useMediaLibraryStore()
+const actorFilter = useActorFilter()
 const tagStore = useTagStore()
 const dialog = useAppDialog()
 const toast = useToast()
+
+const isActorsRoute = computed(() => route.name === 'library-actors')
+const visibleActorTotalCount = computed(() =>
+  store.libraryIndex.actorStats.filter(actor => !store.isActorHidden(actor.key)).length,
+)
+const activeDriveLabel = computed(() =>
+  isActorsRoute.value ? actorFilter.driveLabel.value : store.filter.driveLabel,
+)
+const activeAutoTag = computed(() =>
+  isActorsRoute.value ? actorFilter.autoTag.value : store.filter.autoTag,
+)
+const activeGenre = computed(() =>
+  isActorsRoute.value ? actorFilter.genre.value : store.filter.genre,
+)
 
 const managing = ref(false)
 const manageListRef = ref<HTMLElement>()
@@ -629,6 +645,14 @@ function finalizeTagSelectionNavigation() {
 }
 
 function handleSelectAllWorks() {
+  if (isActorsRoute.value) {
+    actorFilter.driveLabel.value = undefined
+    actorFilter.autoTag.value = undefined
+    actorFilter.genre.value = undefined
+    if (props.mobile)
+      store.setTagRailOpen(false)
+    return
+  }
   if (store.filter.view !== 'all')
     store.setView('all')
   store.selectDriveLabel(undefined)
@@ -638,6 +662,14 @@ function handleSelectAllWorks() {
 }
 
 function handleSelectLabel(labelId?: string) {
+  if (isActorsRoute.value) {
+    actorFilter.autoTag.value = undefined
+    actorFilter.genre.value = undefined
+    actorFilter.driveLabel.value = actorFilter.driveLabel.value === labelId ? undefined : labelId
+    if (props.mobile)
+      store.setTagRailOpen(false)
+    return
+  }
   if (store.filter.view !== 'all')
     store.setView('all')
   store.selectAutoTag(undefined)
@@ -647,6 +679,14 @@ function handleSelectLabel(labelId?: string) {
 }
 
 function handleSelectAutoTag(tagId: AutoTagId) {
+  if (isActorsRoute.value) {
+    actorFilter.driveLabel.value = undefined
+    actorFilter.genre.value = undefined
+    actorFilter.autoTag.value = actorFilter.autoTag.value === tagId ? undefined : tagId
+    if (props.mobile)
+      store.setTagRailOpen(false)
+    return
+  }
   if (store.filter.view !== 'all')
     store.setView('all')
   store.selectDriveLabel(undefined)
@@ -656,6 +696,14 @@ function handleSelectAutoTag(tagId: AutoTagId) {
 }
 
 function handleSelectGenre(genre: string) {
+  if (isActorsRoute.value) {
+    actorFilter.driveLabel.value = undefined
+    actorFilter.autoTag.value = undefined
+    actorFilter.genre.value = actorFilter.genre.value === genre ? undefined : genre
+    if (props.mobile)
+      store.setTagRailOpen(false)
+    return
+  }
   if (store.filter.view !== 'all')
     store.setView('all')
   store.selectDriveLabel(undefined)
@@ -718,6 +766,8 @@ async function deleteTag(tag?: Tag) {
     await tagStore.remove(tag.id)
     if (store.filter.driveLabel === tag.id)
       store.selectDriveLabel(undefined)
+    if (actorFilter.driveLabel.value === tag.id)
+      actorFilter.driveLabel.value = undefined
     if (selectedTagIds.value.has(tag.id)) {
       const next = new Set(selectedTagIds.value)
       next.delete(tag.id)
@@ -755,6 +805,8 @@ async function deleteBatchSelected() {
   for (const id of ids) {
     if (!failedSet.has(id) && store.filter.driveLabel === id)
       store.selectDriveLabel(undefined)
+    if (!failedSet.has(id) && actorFilter.driveLabel.value === id)
+      actorFilter.driveLabel.value = undefined
   }
   selectedTagIds.value = failedSet
 

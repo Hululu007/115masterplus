@@ -23,10 +23,11 @@
         />
         <LibraryHeader
           v-if="!isTags"
-          :show-filters="showFilters"
+          :show-filters="isActors ? showActorFilters : showFilters"
           @toggle-filters="handleToggleFilters"
         />
         <FilterBar v-show="isWall" :visible="showFilters" />
+        <ActorFilterBar v-show="isActors" :visible="showActorFilters" />
         <RouterView v-slot="{ Component }">
           <KeepAlive :include="['LibraryWall', 'LibraryActors', 'LibraryCleanup']">
             <component :is="Component" />
@@ -50,6 +51,7 @@ import { Layout, Main, Sider, useToast } from '@/components'
 import { useCloudDownloadAction } from '@/hooks/useDriveAction/useCloudDownloadAction'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { setThemeOverride } from '@/utils/theme'
+import ActorFilterBar from './components/ActorFilterBar.vue'
 import AddToPlaylistDialog from './components/AddToPlaylistDialog.vue'
 import FilterBar from './components/FilterBar.vue'
 import LibraryHeader from './components/LibraryHeader.vue'
@@ -68,7 +70,9 @@ const store = useMediaLibraryStore()
 const cloudAction = useCloudDownloadAction()
 const toast = useToast()
 const showFilters = shallowRef(false)
+const showActorFilters = shallowRef(false)
 const isWall = computed(() => route.name === 'library')
+const isActors = computed(() => route.name === 'library-actors')
 const isTags = computed(() => route.name === 'library-tags')
 
 function parseRouteView(raw: unknown): LibraryView {
@@ -93,6 +97,15 @@ function parseRouteView(raw: unknown): LibraryView {
 watch(
   [() => route.name, () => route.query.view, () => route.query.tags],
   ([name, view, tags]) => {
+    const rawTags = Array.isArray(tags) ? tags[0] : tags
+    const wantsTagRail = rawTags === '1' || rawTags === 'true'
+    if (name === 'library-actors') {
+      if (store.wallSelectionMode)
+        store.setWallSelectionMode(false)
+      if (store.tagRailOpen !== wantsTagRail)
+        store.setTagRailOpen(wantsTagRail)
+      return
+    }
     if (name !== 'library') {
       if (store.tagRailOpen)
         store.setTagRailOpen(false)
@@ -100,8 +113,6 @@ watch(
         store.setWallSelectionMode(false)
       return
     }
-    const rawTags = Array.isArray(tags) ? tags[0] : tags
-    const wantsTagRail = rawTags === '1' || rawTags === 'true'
     const nextView: LibraryView = wantsTagRail ? 'all' : parseRouteView(view)
     if (store.filter.view !== nextView)
       store.setView(nextView)
@@ -114,10 +125,22 @@ watch(
 watch(
   () => store.tagRailOpen,
   (open) => {
-    if (route.name !== 'library')
+    if (route.name !== 'library' && route.name !== 'library-actors')
       return
     const rawTags = Array.isArray(route.query.tags) ? route.query.tags[0] : route.query.tags
     const hasTagsQuery = rawTags === '1' || rawTags === 'true'
+    if (route.name === 'library-actors') {
+      if (open && !hasTagsQuery) {
+        const nextQuery = { ...route.query, tags: '1' }
+        void router.replace({ name: 'library-actors', query: nextQuery })
+      }
+      else if (!open && hasTagsQuery) {
+        const nextQuery = { ...route.query }
+        delete nextQuery.tags
+        void router.replace({ name: 'library-actors', query: nextQuery })
+      }
+      return
+    }
     if (open) {
       if (store.filter.view !== 'all')
         store.setView('all')
@@ -156,6 +179,10 @@ watch(
 )
 
 function handleToggleFilters() {
+  if (isActors.value) {
+    showActorFilters.value = !showActorFilters.value
+    return
+  }
   if (!isWall.value) {
     showFilters.value = true
     store.scrollTop = 0

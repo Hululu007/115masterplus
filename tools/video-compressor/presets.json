@@ -3,10 +3,40 @@
   "targetFormat": "MP4 + H.265 (HEVC 10-bit, hvc1) + AAC",
   "tempDir": "~/Library/Caches/dev-builds/video-compressor",
   "filter": {
-    "minGbPerHour1080p": 3.5,
-    "minGbPerHour4k": 9.0,
-    "skipHevcBelowMbps1080p": 4,
-    "skipHevcBelowMbps4k": 12,
+    "strategy": "bitrate-by-resolution",
+    "remoteProbeBeforeDownload": true,
+    "remoteProbeThrottleMs": 1500,
+    "minDurationSec": 300,
+    "tiers": {
+      "sd": {
+        "label": "480P 及以下",
+        "maxHeight": 576,
+        "vdi": [1],
+        "encodeAboveMbps": 2.5,
+        "skipHevcBelowMbps": 1.8
+      },
+      "hd720p": {
+        "label": "720P",
+        "maxHeight": 720,
+        "vdi": [2],
+        "encodeAboveMbps": 4.5,
+        "skipHevcBelowMbps": 3.0
+      },
+      "fhd1080p": {
+        "label": "1080P",
+        "maxHeight": 1080,
+        "vdi": [3],
+        "encodeAboveMbps": 7.5,
+        "skipHevcBelowMbps": 4.5
+      },
+      "uhd4k": {
+        "label": "4K / 原画",
+        "maxHeight": 9999,
+        "vdi": [4, 5],
+        "encodeAboveMbps": 18.0,
+        "skipHevcBelowMbps": 12.0
+      }
+    },
     "alwaysEncodeCodecs": [
       "mpeg2video",
       "vc1",

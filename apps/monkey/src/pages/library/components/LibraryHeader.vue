@@ -42,7 +42,7 @@
           </ol>
         </nav>
         <button
-          v-if="!isActors && !isDetail && !isCleanup && hasActiveFilter"
+          v-if="showClearFiltersButton"
           type="button"
           class="btn btn-ghost btn-xs shrink-0 rounded-lg text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#F4F4F5]"
           @click="clearAllFilters"
@@ -153,10 +153,25 @@
           shape="circle"
           size="sm"
           :aria-label="t('header.filters')"
-          :class="!isActors && (showFilters || subFilterCount > 0) ? 'bg-[#B6F508]/10 text-[#B6F508] ring-1 ring-[#B6F508]/50' : ''"
+          :class="filterButtonActive ? 'bg-[#B6F508]/10 text-[#B6F508] ring-1 ring-[#B6F508]/50' : ''"
           @click="$emit('toggleFilters')"
         >
-          <Icon :name="I.FILTER" :filled="!isActors && (showFilters || subFilterCount > 0)" class="text-base" />
+          <Icon :name="I.FILTER" :filled="filterButtonActive" class="text-base" />
+        </Button>
+      </Tooltip>
+
+      <!-- 隐藏低频演员（≤ x 部） -->
+      <Tooltip v-if="isActors" :content="hideLowFreqTooltip">
+        <Button
+          variant="glass-floating"
+          shape="circle"
+          size="sm"
+          :aria-label="`隐藏低频演员（≤${actorFilter.safeLowFreqMaxWorks.value}部作品）`"
+          :aria-pressed="actorFilter.hideLowFreq.value"
+          :class="actorFilter.hideLowFreq.value ? 'bg-[#B6F508]/10 text-[#B6F508] ring-1 ring-[#B6F508]/50' : ''"
+          @click="actorFilter.hideLowFreq.value = !actorFilter.hideLowFreq.value"
+        >
+          <Icon :name="actorFilter.hideLowFreq.value ? I.PREVIEW_OFF : I.VIEW" class="text-base" />
         </Button>
       </Tooltip>
 
@@ -360,11 +375,12 @@ import { formatKeywordToken, joinKeywordTokens, splitKeywordTokens } from '@/uti
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { matchesActorText } from '@/utils/mediaIndex/libraryEntrySorting'
 import { getIndexFoldersByCategory } from '@/utils/userSettings'
+import { useActorFilter } from './actorFilter'
 import { buildLibraryBreadcrumbs, resolveDetailBreadcrumbLabel } from './breadcrumb'
 import { resolveDriveLabelName } from './tagRail'
 import { WALL_PAGE_SIZE_OPTIONS } from './wallPagination'
 
-defineProps<{
+const props = defineProps<{
   showFilters: boolean
 }>()
 
@@ -375,6 +391,7 @@ defineEmits<{
 const route = useRoute()
 const router = useRouter()
 const store = useMediaLibraryStore()
+const actorFilter = useActorFilter()
 const tagStore = useTagStore()
 const openSuperSearch = useSuperSearchDialog()
 const dialog = useAppDialog()
@@ -474,6 +491,11 @@ function showWallFromFilter() {
 }
 
 function clearAllFilters() {
+  if (isActors.value) {
+    store.filter.keyword = ''
+    actorFilter.resetFilters()
+    return
+  }
   const preserveView = store.filter.view === 'cinema'
     || store.filter.view === 'history'
     || store.filter.view.startsWith('section:')
@@ -656,6 +678,25 @@ const subFilterCount = computed(() => {
   return count
 })
 
+const filterButtonActive = computed(() =>
+  isActors.value
+    ? props.showFilters || actorFilter.activeCount.value > 0
+    : props.showFilters || subFilterCount.value > 0,
+)
+
+const lowFreqActorCount = computed(() => {
+  const maxWorks = actorFilter.safeLowFreqMaxWorks.value
+  return store.libraryIndex.actorStats.filter(actor => !store.isActorHidden(actor.key) && actor.count <= maxWorks).length
+})
+
+const hideLowFreqTooltip = computed(() => {
+  const maxWorks = actorFilter.safeLowFreqMaxWorks.value
+  const countText = lowFreqActorCount.value > 0 ? `，当前命中 ${lowFreqActorCount.value} 位` : ''
+  return actorFilter.hideLowFreq.value
+    ? `已隐藏低频演员（≤${maxWorks}部作品${countText}），点击显示全部`
+    : `显示全部演员（点击隐藏≤${maxWorks}部作品的低频演员${countText}）`
+})
+
 const hasActiveFilter = computed(() =>
   Boolean(
     store.filter.keyword.trim()
@@ -671,6 +712,14 @@ const hasActiveFilter = computed(() =>
     || subFilterCount.value > 0,
   ),
 )
+
+const showClearFiltersButton = computed(() => {
+  if (isDetail.value || isCleanup.value)
+    return false
+  if (isActors.value)
+    return actorFilter.hasActiveFilter.value || Boolean(store.filter.keyword.trim())
+  return hasActiveFilter.value
+})
 
 const hideAdTooltip = computed(() => {
   const joiner = store.adFilterOptions.matchMode === 'or' ? '或' : '且'

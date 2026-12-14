@@ -27,11 +27,16 @@
    - **下载队列**：**单并发 + 适当请求间隔**，避免同时拉取多条 115 直链触发风控/验证码；
    - **压制队列**：依据所选预设的 `concurrency` 控制——RTX 4090 默认 **2 并发**（吃满双 NVENC），Mac mini M4 默认 **1 并发**；
    - **上传队列**：**单文件分片断点续传**，实现“边下下一部、边压当前部、边传上一部”。
-4. **`ffprobe` 压前自动筛选与压后三关校验**：
-   - **压前筛选（预检）**：读取源视频编码、分辨率、时长与体积，按 `presets.json` 的 `filter` 规则判断：
-     - `alwaysEncodeCodecs`（`mpeg2video` / `vc1` / `mpeg4` / `wmv1` / `wmv2` / `wmv3`）→ 强制压制；
-     - 1080p 单小时体积 `> 3.5 GB` 或 4K 单小时体积 `> 9.0 GB` → 压制；
-     - 已是 HEVC 且低于 `skipHevcBelowMbps1080p`（4 Mbps）/ `skipHevcBelowMbps4k`（12 Mbps）→ 直接标记 `skipped`；
+4. **两层码率 + 清晰度预检与压后三关校验**：
+   - **第一层：全盘秒级粗筛（0 额外请求、0 风控）**
+     - 直接利用 115 文件列表与本地影视库索引自带的 `size`、`duration`（`play_long`）与 `vdi`（`1=480P / 2=720P / 3=1080P / 4=4K / 5=原画`）；
+     - 计算平均总码率：`avgMbps = (size * 8) / (duration * 1e6)`，按 `presets.json` 中 `filter.tiers` 对应清晰度档位筛选（跳过时长 `< minDurationSec` 的短片及低于 `encodeAboveMbps` 的正常码率视频）。
+   - **第二层：候选片零下载精准探测（远程 HTTP Range `ffprobe`）**
+     - 仅对第一层命中的候选视频取直链，携带**完全一致的 `Cookie` 与 `User-Agent`** 执行远程 `ffprobe`（单并发节流 `remoteProbeThrottleMs = 1500ms`，仅读取头部 metadata，不下载整片）；
+     - 精确获取编码格式（`codec_name`）、宽高（`width × height`）、帧率与视频流实际码率，再按规则决策：
+       - `alwaysEncodeCodecs`（`mpeg2video` / `vc1` / `mpeg4` / `wmv1` / `wmv2` / `wmv3`）→ 强制压制；
+       - 已是 `hevc` 且码率低于对应清晰度 `skipHevcBelowMbps` → 直接标记 `skipped` 不进入下载队列；
+       - 其余高码率视频（大于对应清晰度 `encodeAboveMbps`）→ 进入下载与硬压队列。
    - **压后三关校验**：
      1. 输出文件通过 `ffprobe` 校验，含合法视频流（`hevc` / `hvc1`）与音频流（`aac`）；
      2. 输出时长与原视频时长差值 `<= 5s`；
@@ -69,6 +74,7 @@
       "name": "EXAMPLE-001.[4K].mkv",
       "size": 38343000000,
       "duration": 13134,
+      "vdi": 4,
       "starred": true,
       "labels": ["4K", "收藏"],
       "markers": [
@@ -86,7 +92,7 @@
 - [ ] 临时目录与输出文件严禁写入 git 仓库内，统一走 `~/Library/Caches/dev-builds/video-compressor/`
 - [ ] 本地 115 `Cookie` 仅存放于未入库的 `.env` 文件，严禁提交到 git
 - [ ] 取直链与下载请求使用完全一致的 `User-Agent`，下载保持单并发 + 间隔节流防风控
-- [ ] 压前 `ffprobe` 按 `presets.json` 筛选规则跳过低码率 H.264 / 正常码率 HEVC
+- [ ] 压前先通过本地索引（`size` / `duration` / `vdi`）按清晰度分档码率粗筛，再对候选片执行单并发节流的远程 `ffprobe` 零下载精准探测，跳过正常码率或低码率 HEVC
 - [ ] 压后 `ffprobe` 校验输出文件含合法 `hevc` (`hvc1`) 视频流与 `aac` 音频流
 - [ ] 输出时长与原视频时长差值 `<= 5s`
 - [ ] 压缩收益门禁：新文件体积 `< 原文件体积 * 0.75`（至少节省 25%），否则标记 `skipped` 并保留原文件

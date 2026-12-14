@@ -71,7 +71,7 @@
         <div class="flex flex-wrap items-center gap-2 text-xs text-[#A1A1AA]">
           <span>
             共 <strong class="text-[#F4F4F5] tabular-nums">{{ sortedActors.length }}</strong> 位
-            <template v-if="hasKeyword && sortedActors.length !== totalActors">
+            <template v-if="hasAnyFilter && sortedActors.length !== totalActors">
               （全部 {{ totalActors }} 位）
             </template>
           </span>
@@ -160,17 +160,17 @@
       class="flex min-h-[50vh] flex-col items-center justify-center gap-3"
     >
       <Empty
-        :description="hasKeyword ? '未找到匹配的演员' : '当前筛选下暂无演员信息'"
+        :description="hasAnyFilter ? '未找到符合筛选条件的演员' : '当前筛选下暂无演员信息'"
         size="lg"
       />
       <Button
-        v-if="hasKeyword"
+        v-if="hasAnyFilter"
         variant="soft"
         size="sm"
         class="rounded-full"
-        @click="store.filter.keyword = ''"
+        @click="clearActorFilters"
       >
-        清空搜索词
+        清空筛选
       </Button>
       <Button
         v-else
@@ -432,6 +432,7 @@ import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { actionIcon } from '@/utils/action'
 import { splitKeywordTokens } from '@/utils/actorCollab'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
+import { matchesActorFilter, useActorFilter } from './components/actorFilter'
 import ActorMergeDialog from './components/ActorMergeDialog.vue'
 import {
   clampWallPage,
@@ -457,6 +458,7 @@ const sortOptions: Array<{ value: ActorSortBy, label: string }> = [
 
 const router = useRouter()
 const store = useMediaLibraryStore()
+const actorFilter = useActorFilter()
 const dialog = useAppDialog()
 const toast = useToast()
 const sortBy = useStorage<ActorSortBy>('115Master_library_actors_sort', 'count')
@@ -708,6 +710,12 @@ const totalActors = computed(() => {
   return femaleCount.value
 })
 const hasKeyword = computed(() => Boolean(store.filter.keyword.trim()))
+const hasAnyFilter = computed(() => hasKeyword.value || actorFilter.hasActiveFilter.value)
+
+function clearActorFilters() {
+  store.filter.keyword = ''
+  actorFilter.resetFilters()
+}
 /** 多个空格分隔的词：演员墙按「任一词命中」并集展示，并提示合作作品数量 */
 const keywordTokenMatchers = computed(() =>
   splitKeywordTokens(store.filter.keyword).map(token => ({
@@ -736,6 +744,49 @@ function matchesActorSearchTokens(actor: ActorFacetStat): boolean {
   return tokens.some(token => matchesActorSearch(actor, token.lower, token.normalized))
 }
 
+function collectMatchedActorKeys(targetMediaKeys: Set<string> | undefined): Set<string> {
+  if (!targetMediaKeys || targetMediaKeys.size === 0)
+    return new Set()
+  const matched = new Set<string>()
+  for (const actor of store.libraryIndex.actorStats) {
+    const names = [actor.name, ...actor.aliases]
+    const hasMatch = names.some((name) => {
+      const works = store.libraryIndex.byActor.get(name)
+      if (!works || works.size === 0)
+        return false
+      for (const mediaKey of works) {
+        if (targetMediaKeys.has(mediaKey))
+          return true
+      }
+      return false
+    })
+    if (hasMatch)
+      matched.add(actor.key)
+  }
+  return matched
+}
+
+const matchedActorKeysForGenre = computed<Set<string> | null>(() => {
+  const selectedGenre = actorFilter.genre.value
+  if (!selectedGenre)
+    return null
+  return collectMatchedActorKeys(store.libraryIndex.byGenre.get(selectedGenre))
+})
+
+const matchedActorKeysForDriveLabel = computed<Set<string> | null>(() => {
+  const selectedLabel = actorFilter.driveLabel.value
+  if (!selectedLabel)
+    return null
+  return collectMatchedActorKeys(store.libraryIndex.byDriveLabel.get(selectedLabel))
+})
+
+const matchedActorKeysForAutoTag = computed<Set<string> | null>(() => {
+  const selectedAutoTag = actorFilter.autoTag.value
+  if (!selectedAutoTag)
+    return null
+  return collectMatchedActorKeys(store.libraryIndex.byAutoTag.get(selectedAutoTag))
+})
+
 const sortedActors = computed(() => {
   const keyword = store.filter.keyword.trim().toLowerCase()
   const list = store.libraryIndex.actorStats.filter((actor) => {
@@ -758,6 +809,19 @@ const sortedActors = computed(() => {
     }
     if (keyword && !matchesActorSearchTokens(actor))
       return false
+    const profileMetrics = actorFilter.actorProfilesByKey.value[actor.key]
+    if (!matchesActorFilter(actor, actorFilter.snapshot.value, {
+      hasAvatar: Boolean(getActorAvatar(actor)),
+      hasNote: Boolean(store.getActorNote(actor.key)),
+      matchesGenre: matchedActorKeysForGenre.value ? matchedActorKeysForGenre.value.has(actor.key) : true,
+      matchesDriveLabel: matchedActorKeysForDriveLabel.value ? matchedActorKeysForDriveLabel.value.has(actor.key) : true,
+      matchesAutoTag: matchedActorKeysForAutoTag.value ? matchedActorKeysForAutoTag.value.has(actor.key) : true,
+      age: profileMetrics?.age,
+      cup: profileMetrics?.cup,
+      heightCm: profileMetrics?.heightCm,
+    })) {
+      return false
+    }
     return true
   })
 
@@ -773,7 +837,7 @@ const actorTotalPages = computed(() => getWallTotalPages(sortedActors.value.leng
 const currentActorPage = computed(() => clampWallPage(actorPage.value, sortedActors.value.length, safeActorPageSize.value))
 const pagedActors = computed(() => sliceWallPage(sortedActors.value, currentActorPage.value, safeActorPageSize.value))
 
-watch([activeTab, sortBy, () => store.filter.keyword], () => {
+watch([activeTab, sortBy, () => store.filter.keyword, () => actorFilter.snapshot.value], () => {
   actorPage.value = 1
 })
 
@@ -850,13 +914,16 @@ watch(
 watch(
   () => store.libraryIndex.actorStats.length,
   (len) => {
-    if (isActive.value && len > 0)
+    if (isActive.value && len > 0) {
       store.ensureActorAvatarsMatched()
+      void actorFilter.hydrateActorProfiles(store.libraryIndex.actorStats)
+    }
   },
 )
 
 onMounted(() => {
   store.ensureActorAvatarsMatched()
+  void actorFilter.hydrateActorProfiles(store.libraryIndex.actorStats)
   updateActorGridMetrics()
 })
 
@@ -865,6 +932,7 @@ onActivated(() => {
   failedAvatarUrls.value = new Set()
   pageTitle.value = '演员 · 影视库 · 115Master Fusion'
   store.ensureActorAvatarsMatched()
+  void actorFilter.hydrateActorProfiles(store.libraryIndex.actorStats)
   void nextTick().then(updateActorGridMetrics)
 })
 

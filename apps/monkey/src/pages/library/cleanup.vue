@@ -49,9 +49,27 @@
         </button>
       </div>
 
-      <p class="text-base-content/55 text-xs">
-        所有删除操作均移入 115 回收站，支持勾选「安全联动清理空/独立父目录」
-      </p>
+      <div class="flex flex-wrap items-center gap-3">
+        <p class="text-base-content/55 text-xs">
+          所有删除操作均移入 115 回收站，支持勾选「安全联动清理空/独立父目录」
+        </p>
+        <Button
+          variant="soft"
+          color="error"
+          size="xs"
+          class="gap-1.5 rounded-full"
+          :disabled="emptyingRecycleBin || deleting"
+          title="清空 115 网盘回收站（彻底删除，按账号设置校验安全密码）"
+          @click="emptyRecycleBin"
+        >
+          <Icon
+            :name="emptyingRecycleBin ? I.LOADING : I.DELETE_LIGHT"
+            size="xs"
+            :class="emptyingRecycleBin ? 'animate-spin' : ''"
+          />
+          <span>{{ emptyingRecycleBin ? '正在清空...' : '清空回收站' }}</span>
+        </Button>
+      </div>
     </div>
 
     <CleanupDuplicatesTab
@@ -98,18 +116,21 @@
 
 <script setup lang="ts">
 import type { LibraryFileItem, SafeDeleteProgress } from '@/utils/mediaIndex'
+import { Button } from '@115master/ui'
 import { format } from '@115master/utils'
 import { useEventListener, useTitle } from '@vueuse/core'
 import { computed, onActivated, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
+import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { safeDeleteFiles } from '@/utils/mediaIndex'
 import CleanupBatchActionBar from './components/cleanup/CleanupBatchActionBar.vue'
 import CleanupDuplicatesTab from './components/cleanup/CleanupDuplicatesTab.vue'
 import CleanupJunkTab from './components/cleanup/CleanupJunkTab.vue'
 import CleanupOrganizeTab from './components/cleanup/CleanupOrganizeTab.vue'
+import { useEmptyRecycleBin } from './useEmptyRecycleBin'
 import { useLibraryFileActions } from './useLibraryFileActions'
 
 defineOptions({ name: 'LibraryCleanup' })
@@ -126,6 +147,7 @@ const store = useMediaLibraryStore()
 const dialog = useAppDialog()
 const toast = useToast()
 const fileActions = useLibraryFileActions()
+const { emptyingRecycleBin, emptyRecycleBin } = useEmptyRecycleBin()
 
 const dupTabRef = ref<InstanceType<typeof CleanupDuplicatesTab>>()
 const junkTabRef = ref<InstanceType<typeof CleanupJunkTab>>()

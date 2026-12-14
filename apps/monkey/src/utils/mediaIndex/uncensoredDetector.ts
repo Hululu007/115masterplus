@@ -7,6 +7,7 @@ const NATIVE_UNCENSORED_CODE_RE = /(?:^|[^A-Z0-9])(?:FC2[-_\s]?PPV[-_\s]?\d+|HEY
 const NATIVE_TEXT_RE = /原生(?:无码|無碼)|步兵/
 const DEMOSAIC_TEXT_RE = /去码|去碼|破坏版|破壞版|demosaic|mosaic[-_\s]?removed|reducing[-_\s]?mosaic/i
 const CRACKED_TEXT_RE = /破解|流出|leaked/i
+const LEAKED_LABEL_RE = /流出/
 export const UNCENSORED_SUFFIX_RE = /[_-]UC?(?=\.[^.]+$|[-_](?:C|CH|CHS|CHT|SUB|4K|1080P|720P|FHD|HD|UHD)(?:[^A-Z0-9]|$))/i
 const UNCENSORED_TEXT_RE = /无码|無碼|无修正|無修正|uncensored/i
 
@@ -167,6 +168,10 @@ export function detectEntryUncensoredKind(params: {
     }
     if (LADA_FILENAME_RE.test(label.name)) {
       best = pickHigherUncensoredKind(best, 'lada')
+      continue
+    }
+    if (allowNativeCode && LEAKED_LABEL_RE.test(label.name)) {
+      best = pickHigherUncensoredKind(best, 'native')
       continue
     }
     if (!best) {

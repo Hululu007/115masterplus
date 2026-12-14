@@ -729,6 +729,10 @@ function toggleTagRail() {
     store.setTagRailOpen(false)
     return
   }
+  if (route.name === 'library-actors') {
+    store.setTagRailOpen(true)
+    return
+  }
   store.selectActor(undefined)
   if (route.name !== 'library' || route.query.tags !== '1' || route.query.view) {
     if (route.name !== 'library')

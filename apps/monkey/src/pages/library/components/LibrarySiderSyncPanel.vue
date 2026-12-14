@@ -137,6 +137,25 @@
           {{ duplicateGroupCount }}
         </span>
       </Button>
+
+      <Button
+        variant="ghost"
+        size="xs"
+        class="bg-base-content/4 hover:bg-error/15 text-base-content/70 hover:text-error h-7 w-full justify-between rounded-xl px-2.5 text-[11px] font-normal transition-colors"
+        :disabled="emptyingRecycleBin"
+        title="清空 115 网盘回收站（彻底删除，按账号设置校验安全密码）"
+        @click="emptyRecycleBin"
+      >
+        <span class="flex items-center gap-1.5">
+          <Icon
+            :name="emptyingRecycleBin ? I.LOADING : I.DELETE_LIGHT"
+            size="xs"
+            class="shrink-0"
+            :class="emptyingRecycleBin ? 'animate-spin' : ''"
+          />
+          <span>{{ emptyingRecycleBin ? '正在清空回收站...' : '清空回收站' }}</span>
+        </span>
+      </Button>
     </div>
 
     <!-- 元数据刮削分组（后台刮削 + 重试未命中） -->
@@ -151,6 +170,9 @@
         </span>
         <span v-else-if="store.scrapingCount > 0" class="text-primary tabular-nums">
           {{ t('sider.scraping', { n: store.scrapingCount }) }}
+        </span>
+        <span v-else-if="scrapedPercentText" class="tabular-nums">
+          {{ scrapedPercentText }}
         </span>
       </div>
 
@@ -274,12 +296,14 @@ import { t } from '@/i18n'
 import { I, Icon } from '@/icons'
 import { useDriveSpaceInfoStore } from '@/store/driveSpaceInfo'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import { useEmptyRecycleBin } from '../useEmptyRecycleBin'
 import { buildLibraryDurationStats } from './durationStats'
 
 const route = useRoute()
 const router = useRouter()
 const store = useMediaLibraryStore()
 const spaceInfo = useDriveSpaceInfoStore()
+const { emptyingRecycleBin, emptyRecycleBin } = useEmptyRecycleBin()
 
 const isCleanupActive = computed(() => route.name === 'library-cleanup')
 const duplicateGroupCount = computed(() => store.duplicateGroups.length)
@@ -289,6 +313,19 @@ function openCleanupPage() {
   if (route.name !== 'library-cleanup')
     void router.push({ name: 'library-cleanup' })
 }
+
+const scrapedPercentText = computed(() => {
+  const total = store.totalVisibleEntryCount
+  if (total <= 0)
+    return ''
+  const scraped = store.scrapedCount
+  if (scraped <= 0)
+    return '0%'
+  if (scraped >= total)
+    return '100%'
+  const clamped = Math.min(99.9, Math.max(0.1, (scraped / total) * 100))
+  return `${Number(clamped.toFixed(1))}%`
+})
 
 const spacePercent = computed(() => {
   const allUse = spaceInfo?.state?.data?.space_info?.all_use?.size ?? 0

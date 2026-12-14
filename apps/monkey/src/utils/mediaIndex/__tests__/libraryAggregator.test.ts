@@ -301,6 +301,20 @@ describe('libraryAggregator auto collection', () => {
     expect(byKeywordLtx.map(e => e.mediaKey)).toEqual(['jav:IPX811'])
   })
 
+  it('classifies drive label containing 流出 as native uncensored without overriding ltx/lada', async () => {
+    const { aggregateLibraryEntries } = await import('../libraryAggregator')
+
+    const entries = aggregateLibraryEntries([
+      makeVideo({ fid: 'lk1', cid: 'd1', avNumber: 'SSIS-801', name: 'SSIS-801.mp4', labels: [{ id: 'l1', name: '流出' }] }),
+      makeVideo({ fid: 'lk2', cid: 'd1', avNumber: 'SSIS-802', name: 'SSIS-802-UC.mp4', labels: [{ id: 'l2', name: '无码流出' }] }),
+      makeVideo({ fid: 'lk3', cid: 'd1', avNumber: 'SSIS-803', name: 'SSIS-803_LTX.mp4', labels: [{ id: 'l1', name: '流出' }] }),
+    ], new Map(), {})
+
+    expect(entries.find(e => e.mediaKey === 'jav:SSIS801')?.uncensoredKind).toBe('native')
+    expect(entries.find(e => e.mediaKey === 'jav:SSIS802')?.uncensoredKind).toBe('native')
+    expect(entries.find(e => e.mediaKey === 'jav:SSIS803')?.uncensoredKind).toBe('ltx')
+  })
+
   it('matches mediaNotes and actorNotes in library keyword search', async () => {
     const { aggregateLibraryEntries, buildLibraryIndex } = await import('../libraryAggregator')
 
