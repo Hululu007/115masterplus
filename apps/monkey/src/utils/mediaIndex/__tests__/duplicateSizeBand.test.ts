@@ -59,4 +59,49 @@ describe('智能保留体积区间（1–8GB）', () => {
 
     expect(newer).toBeGreaterThan(older)
   })
+
+  it('同在 1–8GB 区间内，默认保留最新入库版本（259LUXU-971 场景优先于旧版星标）', () => {
+    const v1: LibraryFileItem = {
+      fid: 'luxu-1',
+      cid: 'c1',
+      pickCode: 'pc-1',
+      name: '259LUXU-971.mp4',
+      size: Math.round(2.62 * GB),
+      duration: 4183,
+      mtime: Math.floor(Date.parse('2026-12-14T02:22:00+08:00') / 1000),
+      starred: false,
+      labels: [],
+    }
+    const v2: LibraryFileItem = {
+      fid: 'luxu-2',
+      cid: 'c2',
+      pickCode: 'pc-2',
+      name: '259LUXU-971.mp4',
+      size: Math.round(3.05 * GB),
+      duration: 4183,
+      mtime: Math.floor(Date.parse('2022-12-25T02:22:00+08:00') / 1000),
+      starred: false,
+      labels: [],
+    }
+    const v3: LibraryFileItem = {
+      fid: 'luxu-3',
+      cid: 'c3',
+      pickCode: 'pc-3',
+      name: '259LUXU-971.mp4',
+      size: Math.round(4.2 * GB),
+      duration: 4177,
+      mtime: Math.floor(Date.parse('2018-07-17T21:50:00+08:00') / 1000),
+      starred: true,
+      labels: [],
+    }
+
+    const scored = scoreEntryFilesForDedupe([v3, v2, v1])
+    expect(scored[0]?.file.fid).toBe('luxu-1')
+    expect(scored[0]?.recommendedKeep).toBe(true)
+    expect(scored[0]?.keepReasons).toContain('最新入库')
+    expect(scored[1]?.file.fid).toBe('luxu-2')
+    expect(scored[1]?.recommendedKeep).toBe(false)
+    expect(scored[2]?.file.fid).toBe('luxu-3')
+    expect(scored[2]?.recommendedKeep).toBe(false)
+  })
 })

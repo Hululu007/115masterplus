@@ -53,7 +53,7 @@
         </label>
         <label
           class="ml-2 flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]"
-          title="开启后智能选择优先保留最新入库版本（高于 LTX / 清晰度 / 体积，仅次于星标与打点）"
+          title="默认已按 1–8GB 体积区间 → 入库时间更新优先 → 综合评分（星标/打点/LTX/中字等）保留"
         >
           <input
             v-model="store.dedupePreferNewest"

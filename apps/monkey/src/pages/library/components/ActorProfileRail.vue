@@ -98,19 +98,18 @@
                   </button>
                   <span
                     v-else
-                    class="bg-base-content/8 text-base-content/75 inline-flex max-w-36 items-center gap-1 rounded-full px-2 py-0.5 text-[10px]"
-                    :title="item.removable ? `${item.name}（手动合并曾用名，点击 × 可拆出）` : item.name"
+                    class="bg-base-content/8 text-base-content/75 inline-flex max-w-40 items-center gap-0.5 rounded-full py-0.5 pr-1 pl-2 text-[10px]"
+                    :title="item.removable ? `${item.name}（点击右侧更多操作可设为默认名或删除）` : `${item.name}（点击右侧更多操作可设为默认名）`"
                   >
                     <span class="truncate">{{ item.name }}</span>
                     <button
-                      v-if="item.removable"
                       type="button"
-                      class="text-base-content/50 hover:text-error inline-flex shrink-0 cursor-pointer items-center justify-center"
-                      :aria-label="`拆出曾用名 ${item.name}`"
-                      title="拆出此曾用名"
-                      @click.stop="handleUnmergeAlias(item.name)"
+                      class="text-base-content/50 hover:text-base-content inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full p-0.5 transition-colors"
+                      :aria-label="`更多操作：${item.name}`"
+                      title="设为默认名或删除"
+                      @click.stop="openAliasMenu($event, item)"
                     >
-                      <Icon :name="I.CLOSE" class="size-2.5" />
+                      <Icon :name="I.MORE" class="size-3" />
                     </button>
                   </span>
                 </template>
@@ -422,14 +421,22 @@
       :initial-actors="actorStat ? [actorStat] : []"
       @merged="handleActorMerged"
     />
+    <ActionMenu
+      data-actor-alias-menu
+      :groups="aliasMenuGroups"
+      :open="aliasMenuOpen"
+      :position="aliasMenuPosition"
+      @update:open="aliasMenuOpen = $event"
+    />
   </aside>
 </template>
 
 <script setup lang="ts">
+import type { ActionMenuGroup, ActionMenuItem } from '@115master/ui'
 import type { ActorFacetStat, ActorProfile } from '@/utils/mediaIndex'
 import type { ActorFetchProgress, ActorWorksCacheEntry } from '@/utils/superSearch'
 import { Api } from '@115master/drive115'
-import { Button } from '@115master/ui'
+import { ActionMenu, Button } from '@115master/ui'
 import { format } from '@115master/utils'
 import { computed, onUnmounted, shallowRef, watch } from 'vue'
 import { useAppDialog } from '@/app/dialog'
@@ -438,6 +445,7 @@ import { I, Icon } from '@/icons'
 import { useCoStarSearch } from '@/pages/library/useCoStarSearch'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useTagStore } from '@/store/tagList'
+import { actionIcon } from '@/utils/action'
 import { normalizeActressName } from '@/utils/actressNameMatcher'
 import { fetchActorProfile, normalizeActorMergeKey } from '@/utils/mediaIndex'
 import { fetchActorWorks, HARD_MAX_PAGES, normalizeActorKey } from '@/utils/superSearch'
@@ -498,10 +506,14 @@ const duplicateDialogOpen = shallowRef(false)
 const mergeDialogOpen = shallowRef(false)
 const addingAlias = shallowRef(false)
 const aliasDraft = shallowRef('')
+const aliasMenuOpen = shallowRef(false)
+const aliasMenuPosition = shallowRef({ x: 0, y: 0 })
+const aliasMenuTarget = shallowRef<{ name: string, removable: boolean } | null>(null)
 
 watch(actorKey, () => {
   addingAlias.value = false
   aliasDraft.value = ''
+  aliasMenuOpen.value = false
   duplicateDialogOpen.value = false
   mergeDialogOpen.value = false
 })
@@ -774,6 +786,60 @@ async function handleUnmergeAlias(aliasName: string) {
   store.unmergeActorAlias(group.id, aliasName)
   toast.success(`已将「${aliasName}」拆出为独立演员`)
 }
+
+function handleSetAliasAsPrimary(aliasName: string) {
+  const targetKey = normalizeActorMergeKey(aliasName)
+  if (!targetKey)
+    return
+  const aliasPool = Array.from(new Set([
+    displayName.value,
+    ...(customMergeGroup.value?.aliases ?? []),
+    ...(actorStat.value?.aliases ?? []),
+  ]))
+    .map(item => item.trim())
+    .filter(item => item && normalizeActorMergeKey(item) !== targetKey)
+
+  store.mergeActors(aliasName, aliasPool)
+  store.selectActor(aliasName)
+  toast.success(`已将「${aliasName}」设为默认名`)
+}
+
+function openAliasMenu(event: MouseEvent, item: { name: string, removable: boolean }) {
+  aliasMenuTarget.value = item
+  aliasMenuPosition.value = { x: event.clientX, y: event.clientY }
+  aliasMenuOpen.value = true
+}
+
+const aliasMenuGroups = computed<ActionMenuGroup[]>(() => {
+  const target = aliasMenuTarget.value
+  if (!target)
+    return []
+
+  const items: ActionMenuItem[] = [
+    {
+      id: 'set-primary',
+      label: '设为默认名',
+      leading: actionIcon(I.STAR),
+      onSelect: () => {
+        handleSetAliasAsPrimary(target.name)
+      },
+    },
+  ]
+
+  if (target.removable) {
+    items.push({
+      id: 'delete',
+      label: '删除',
+      tone: 'destructive',
+      leading: actionIcon(I.DELETE),
+      onSelect: () => {
+        void handleUnmergeAlias(target.name)
+      },
+    })
+  }
+
+  return [items]
+})
 
 function handleActorMerged(canonicalName: string) {
   if (canonicalName && store.filter.actor !== canonicalName)

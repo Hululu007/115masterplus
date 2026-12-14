@@ -45,7 +45,7 @@
           </label>
           <label
             class="ml-1.5 flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]"
-            title="开启后智能选择优先保留最新入库版本（高于 LTX / 清晰度 / 体积，仅次于星标与打点）"
+            title="默认已按 1–8GB 体积区间 → 入库时间更新优先 → 综合评分（星标/打点/LTX/中字等）保留"
           >
             <input
               v-model="store.dedupePreferNewest"
@@ -171,8 +171,8 @@
                 >
                 <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div class="flex min-w-0 items-center gap-2">
-                    <span class="truncate text-[13px] font-medium text-[#F4F4F5]" :title="candidate.name">
-                      {{ candidate.name }}
+                    <span class="truncate text-[13px] font-medium text-[#F4F4F5]" :title="videoByFidMap.get(candidate.fid)?.name ?? candidate.name">
+                      {{ videoByFidMap.get(candidate.fid)?.name ?? candidate.name }}
                     </span>
                     <span
                       v-if="candidate.recommendedKeep"
@@ -193,6 +193,19 @@
                     <span v-if="candidate.duration > 0">{{ formatTime(candidate.duration) }}</span>
                     <span v-if="candidate.mtime > 0">{{ format.dateTime(candidate.mtime) }}</span>
                     <span v-if="candidate.sha1" class="font-mono opacity-75">{{ candidate.sha1.slice(0, 10) }}</span>
+                    <template v-if="videoByFidMap.get(candidate.fid)?.labels?.length">
+                      <span
+                        v-for="label in videoByFidMap.get(candidate.fid)?.labels"
+                        :key="label.id"
+                        class="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#D4D4D8]"
+                      >
+                        <span
+                          class="size-1.5 shrink-0 rounded-full"
+                          :style="{ backgroundColor: label.color || '#A1A1AA' }"
+                        />
+                        <span>{{ label.name }}</span>
+                      </span>
+                    </template>
                   </div>
                 </div>
               </label>
@@ -207,6 +220,28 @@
                 >
                   <Icon :name="I.PLAY" class="text-xs" />
                   <span>播放</span>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  class="rounded-full"
+                  :disabled="deleting"
+                  title="编辑 115 标签"
+                  @click="editCandidateTags(candidate)"
+                >
+                  <Icon :name="I.TAG" class="text-xs" />
+                  <span>标签</span>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  class="rounded-full"
+                  :disabled="deleting"
+                  title="重命名视频"
+                  @click="renameCandidateFile(candidate)"
+                >
+                  <Icon :name="I.RENAME" class="text-xs" />
+                  <span>改名</span>
                 </Button>
                 <Button
                   size="xs"
@@ -284,7 +319,7 @@
 </template>
 
 <script setup lang="ts">
-import type { DuplicateGroup, DuplicateKind, SafeDeleteProgress } from '@/utils/mediaIndex'
+import type { DuplicateGroup, DuplicateKind, LibraryFileItem, SafeDeleteProgress } from '@/utils/mediaIndex'
 import { Button, Dialog, Empty } from '@115master/ui'
 import { format } from '@115master/utils'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
@@ -294,7 +329,7 @@ import { useToast } from '@/components'
 import { formatTime } from '@/components/XPlayer/utils/time'
 import { useDragMultiSelect } from '@/hooks/useDragMultiSelect'
 import { I, Icon } from '@/icons'
-import { openNativeFolder } from '@/pages/library/useLibraryFileActions'
+import { openNativeFolder, useLibraryFileActions } from '@/pages/library/useLibraryFileActions'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
 import { useFolderPathLabels } from '@/utils/driveFolderPath'
 import { applyDedupeKeepStrategy, safeDeleteFiles, selectSmartRedundantFids } from '@/utils/mediaIndex'
@@ -314,6 +349,46 @@ const store = useMediaLibraryStore()
 const dialog = useAppDialog()
 const toast = useToast()
 const folderPaths = useFolderPathLabels()
+const fileActions = useLibraryFileActions()
+const videoByFidMap = computed(() => new Map(store.videos.map(video => [video.fid, video])))
+
+function resolveCandidateFile(candidate: DuplicateGroup['files'][number]): LibraryFileItem {
+  const indexed = videoByFidMap.value.get(candidate.fid)
+  if (indexed) {
+    return {
+      fid: indexed.fid,
+      cid: indexed.cid,
+      pickCode: indexed.pickCode,
+      sha1: indexed.sha1,
+      name: indexed.name,
+      size: indexed.size,
+      duration: indexed.duration,
+      mtime: indexed.mtime,
+      starred: indexed.starred,
+      labels: indexed.labels,
+    }
+  }
+  return {
+    fid: candidate.fid,
+    cid: candidate.cid,
+    pickCode: candidate.pickCode,
+    sha1: candidate.sha1,
+    name: candidate.name,
+    size: candidate.size,
+    duration: candidate.duration,
+    mtime: candidate.mtime,
+    starred: candidate.starred,
+    labels: candidate.labels,
+  }
+}
+
+function editCandidateTags(candidate: DuplicateGroup['files'][number]) {
+  void fileActions.editTags(resolveCandidateFile(candidate))
+}
+
+function renameCandidateFile(candidate: DuplicateGroup['files'][number]) {
+  void fileActions.renameFile(resolveCandidateFile(candidate))
+}
 
 const actorDupListRef = ref<HTMLElement>()
 const filterKind = shallowRef<'all' | DuplicateKind>('all')

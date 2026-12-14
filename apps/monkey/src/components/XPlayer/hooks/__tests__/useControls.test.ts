@@ -38,7 +38,7 @@ function mountControlsHost() {
   app.mount(mountEl)
   apps.push(app)
 
-  return { rootEl, controls, playerCore, eventMitt, ctx }
+  return { rootEl, controls, playerCore, eventMitt, ctx, showPlaylist }
 }
 
 describe('useControls hover & visibility', () => {
@@ -82,11 +82,18 @@ describe('useControls hover & visibility', () => {
     expect(controls.visible.value).toBe(false)
   })
 
-  it('hides immediately on PLAY / PLAYING unless dragging, popup, or playlist is open', async () => {
-    const { controls, eventMitt, ctx } = mountControlsHost()
+  it('hides immediately on PLAY / PLAYING unless dragging or popup is open (even when playlist is open)', async () => {
+    const { controls, eventMitt, ctx, showPlaylist } = mountControlsHost()
     await nextTick()
 
     expect(controls.visible.value).toBe(true)
+    eventMitt.emit(EVENTS.PLAY, ctx)
+    expect(controls.visible.value).toBe(false)
+
+    // Playlist open still follows normal hide/show rules
+    showPlaylist.value = true
+    await nextTick()
+    controls.show()
     eventMitt.emit(EVENTS.PLAY, ctx)
     expect(controls.visible.value).toBe(false)
 
@@ -105,6 +112,26 @@ describe('useControls hover & visibility', () => {
     controls.setDragging(true)
     eventMitt.emit(EVENTS.PLAY, ctx)
     expect(controls.visible.value).toBe(true)
+  })
+
+  it('auto-hides and reveals on hover normally while playlist is open', async () => {
+    const { rootEl, controls, showPlaylist } = mountControlsHost()
+    await nextTick()
+
+    showPlaylist.value = true
+    await nextTick()
+
+    rootEl.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    vi.advanceTimersByTime(1000)
+    expect(controls.visible.value).toBe(false)
+
+    rootEl.dispatchEvent(new Event('pointermove', { bubbles: true }))
+    vi.advanceTimersByTime(150)
+    expect(controls.visible.value).toBe(true)
+
+    rootEl.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
+    vi.advanceTimersByTime(30)
+    expect(controls.visible.value).toBe(false)
   })
 
   it('shows immediately on PAUSED / ENDED and hides after delay when unhovered', async () => {

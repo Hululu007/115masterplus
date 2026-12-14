@@ -35,12 +35,11 @@ export function useControls(ctx: PlayerContext) {
   const manualHovering = shallowRef(false)
   const isHovering = computed(() => manualHovering.value || hoverSources.value.size > 0)
 
-  /** 是否禁止自动隐藏控制栏（hover 优先，其次是拖拽、弹窗和播放列表） */
+  /** 是否禁止自动隐藏控制栏（hover 优先，其次是拖拽和弹窗） */
   const disabledAutoHide = computed(
     () => isHovering.value
       || isDragging.value
-      || hasOpenPopup.value
-      || ctx.rootPropsVm.showPlaylist.value,
+      || hasOpenPopup.value,
   )
 
   /** 延迟显示控制栏计时器 */
@@ -124,15 +123,6 @@ export function useControls(ctx: PlayerContext) {
     )
   }
 
-  watch(ctx.rootPropsVm.showPlaylist, (open) => {
-    if (open) {
-      show()
-      stopAutoHideTimer()
-      return
-    }
-    startAutoHideTimer()
-  })
-
   /** 设置是否禁止鼠标离开控制栏 */
   const setDisabledHideOnMouseLeave = (value: boolean) => {
     disabledHideOnMouseLeave.value = value
@@ -211,9 +201,9 @@ export function useControls(ctx: PlayerContext) {
     }, ROOT_MOUSE_LEAVE_DEBOUNCE_TIME)
   }
 
-  /** 开始播放时立即隐藏控制栏（拖拽、弹窗或播放列表展开时除外） */
+  /** 开始播放时立即隐藏控制栏（拖拽或弹窗打开时除外） */
   const handlePlayStart = () => {
-    if (isDragging.value || hasOpenPopup.value || ctx.rootPropsVm.showPlaylist.value)
+    if (isDragging.value || hasOpenPopup.value)
       return
     stopShowControlsTimer()
     stopLeaveHideTimer()

@@ -1,4 +1,5 @@
 import type { JavInfoSource } from './loadInfo'
+import { Av123 } from './av123'
 import { AvBase } from './avBase'
 import { AVEntertainments, isAvEntertainmentsAvNumber } from './avEntertainments'
 import { Fanza } from './fanza'
@@ -10,6 +11,7 @@ import { JavDB } from './javDB'
 import { JavLibrary } from './javLibrary'
 import { isMgStageAvNumber, MGStage } from './mgStage'
 import { MissAV } from './missAV'
+import { R18Dev } from './r18Dev'
 
 export interface CreateJavInfoSourcesOptions {
   enableFanza?: boolean
@@ -24,6 +26,8 @@ export function createJavInfoSources(
     new JavLibrary(),
     new JavBus(),
     new JavDB(),
+    new R18Dev(),
+    new Av123(),
     new MissAV(),
     new Jav321(),
     new AvBase(),
@@ -38,6 +42,8 @@ export function createJavInfoSources(
       new AVEntertainments(),
       new JavBus(),
       new JavDB(),
+      new R18Dev(),
+      new Av123(),
       new JavLibrary(),
       new MissAV(),
       new Jav321(),
@@ -46,8 +52,13 @@ export function createJavInfoSources(
   }
 
   const sources: JavInfoSource[] = [...baseSources]
-  if (isMgStageAvNumber(avNumber))
-    sources.unshift(new MGStage())
+  if (isMgStageAvNumber(avNumber)) {
+    const rest = sources.filter(item => !(item instanceof Av123))
+    rest.unshift(new Av123(), new MGStage())
+    if (options?.enableFanza)
+      rest.unshift(new Fanza())
+    return rest
+  }
   if (options?.enableFanza)
     sources.unshift(new Fanza())
   return sources

@@ -326,7 +326,7 @@ export function resolveFallbackMediaKey(video: IndexedVideo): string {
 }
 
 export interface DedupeKeepOptions {
-  /** 优先保留最新入库版本（优先级高于 LTX / 清晰度，仅次于星标、打点与 1–8GB 体积区间） */
+  /** 兼容保留项：当前默认已按「1–8GB 体积区间 → 入库时间更新优先 → 综合评分」保留 */
   preferNewest?: boolean
   /** 手动标记为非垃圾的视频 fid 白名单 */
   excludedFids?: ReadonlySet<string>
@@ -336,10 +336,10 @@ export interface DedupeKeepOptions {
 
 export function compareCandidates(a: DuplicateFileCandidate, b: DuplicateFileCandidate): number {
   return (
-    b.keepScore - a.keepScore
-    || compareSizeBand(a, b)
-    || b.size - a.size
+    compareSizeBand(a, b)
     || b.mtime - a.mtime
+    || b.keepScore - a.keepScore
+    || b.size - a.size
     || a.fid.localeCompare(b.fid)
   )
 }
@@ -347,19 +347,9 @@ export function compareCandidates(a: DuplicateFileCandidate, b: DuplicateFileCan
 function compareCandidatesWithOptions(
   a: DuplicateFileCandidate,
   b: DuplicateFileCandidate,
-  options?: DedupeKeepOptions,
+  _options?: DedupeKeepOptions,
 ): number {
-  if (!options?.preferNewest)
-    return compareCandidates(a, b)
-  return (
-    Number(Boolean(b.starred)) - Number(Boolean(a.starred))
-    || Number(b.markerCount > 0) - Number(a.markerCount > 0)
-    || compareSizeBand(a, b)
-    || b.mtime - a.mtime
-    || b.keepScore - a.keepScore
-    || b.size - a.size
-    || a.fid.localeCompare(b.fid)
-  )
+  return compareCandidates(a, b)
 }
 
 /** 根据保留策略（如「优先保留最新」与非垃圾白名单）重排重复组内的推荐保留项与可释放空间 */
@@ -417,9 +407,9 @@ export function normalizeStem(name: string): string {
 export function scoreEntryFilesForDedupe(
   files: LibraryFileItem[],
   markerCountByPickCode?: Map<string, number>,
-  options?: DedupeKeepOptions,
+  _options?: DedupeKeepOptions,
 ): Array<{ file: LibraryFileItem, keepScore: number, keepReasons: string[], recommendedKeep: boolean }> {
-  const preferNewest = Boolean(options?.preferNewest)
+  const maxMtime = files.reduce((max, file) => Math.max(max, file.mtime), 0)
   const scored = files
     .map((file) => {
       const markerCount = markerCountByPickCode?.get(file.pickCode) ?? 0
@@ -431,30 +421,17 @@ export function scoreEntryFilesForDedupe(
         keepReasons: result.reasons,
       }
     })
-    .sort((a, b) => {
-      if (preferNewest) {
-        return (
-          Number(Boolean(b.file.starred)) - Number(Boolean(a.file.starred))
-          || Number(b.markerCount > 0) - Number(a.markerCount > 0)
-          || compareSizeBand(a.file, b.file)
-          || b.file.mtime - a.file.mtime
-          || b.keepScore - a.keepScore
-          || b.file.size - a.file.size
-          || a.file.fid.localeCompare(b.file.fid)
-        )
-      }
-      return (
-        b.keepScore - a.keepScore
-        || compareSizeBand(a.file, b.file)
-        || b.file.size - a.file.size
-        || b.file.mtime - a.file.mtime
-        || a.file.fid.localeCompare(b.file.fid)
-      )
-    })
+    .sort((a, b) => (
+      compareSizeBand(a.file, b.file)
+      || b.file.mtime - a.file.mtime
+      || b.keepScore - a.keepScore
+      || b.file.size - a.file.size
+      || a.file.fid.localeCompare(b.file.fid)
+    ))
 
   return scored.map((item, idx) => {
     const recommendedKeep = idx === 0
-    const keepReasons = recommendedKeep && preferNewest && item.file.mtime > 0 && !item.keepReasons.includes('最新入库')
+    const keepReasons = recommendedKeep && item.file.mtime > 0 && item.file.mtime === maxMtime && !item.keepReasons.includes('最新入库')
       ? ['最新入库', ...item.keepReasons]
       : item.keepReasons
     return {

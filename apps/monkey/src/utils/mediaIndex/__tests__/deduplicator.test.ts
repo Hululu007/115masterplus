@@ -280,16 +280,17 @@ describe('deduplicator', () => {
   })
 
   describe('scoreEntryFilesForDedupe', () => {
-    it('scores LibraryFileItem list and marks only top item recommendedKeep', () => {
+    it('scores LibraryFileItem list and marks newest item in 1-8GB band as recommendedKeep', () => {
       const files: LibraryFileItem[] = [
         { fid: '1', cid: 'c1', pickCode: 'pc1', name: 'a.mp4', size: 1024 ** 3, duration: 100, mtime: 100 },
         { fid: '2', cid: 'c1', pickCode: 'pc2', name: 'a-C.mp4', size: 2 * 1024 ** 3, duration: 100, mtime: 200 },
       ]
       const result = scoreEntryFilesForDedupe(files, new Map([['pc1', 2]]))
 
-      expect(result[0].file.fid).toBe('1')
+      expect(result[0].file.fid).toBe('2')
       expect(result[0].recommendedKeep).toBe(true)
       expect(result[1].recommendedKeep).toBe(false)
+      expect(result[1].keepScore).toBeGreaterThan(result[0].keepScore)
     })
   })
 
@@ -641,7 +642,7 @@ describe('deduplicator', () => {
       expect(selected.fids.size).toBe(2)
     })
 
-    it('prioritizes newest mtime above LTX/4K/size when preferNewest=true, while still protecting starred and marked files', () => {
+    it('prioritizes 1-8GB size band then newest mtime above starred/LTX/4K/size', () => {
       const oldLtx = makeVideo({
         fid: 'old-ltx',
         name: 'SSIS-900-4K-LTX.mp4',
@@ -688,11 +689,11 @@ describe('deduplicator', () => {
       expect(ssisGroup?.files[0]?.keepReasons[0]).toBe('最新入库')
 
       const abpGroup = updated.find(g => g.mediaKey === 'jav:ABP900')
-      expect(abpGroup?.files[0]?.fid).toBe('star-old')
+      expect(abpGroup?.files[0]?.fid).toBe('unstar-new')
       expect(abpGroup?.files[0]?.recommendedKeep).toBe(true)
 
       const selected = selectSmartRedundantFids(groups, { preferNewest: true })
-      expect(Array.from(selected.fids).sort()).toEqual(['ad-n1', 'ad-n2', 'old-ltx', 'unstar-new'])
+      expect(Array.from(selected.fids).sort()).toEqual(['ad-n1', 'ad-n2', 'old-ltx', 'star-old'])
 
       const detailScored = scoreEntryFilesForDedupe(
         [

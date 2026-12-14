@@ -7,6 +7,7 @@ const logger = appLogger.sub('Jav')
 
 /** 来源 */
 export enum JAV_SOURCE {
+  AV123 = '123AV',
   AVBASE = 'AVBASE',
   AVENTERTAINMENTS = 'AVEntertainments',
   FANZA = 'FANZA',
@@ -18,6 +19,7 @@ export enum JAV_SOURCE {
   JAVLIBRARY = 'JavLibrary',
   MGSTAGE = 'MGStage',
   MISSAV = 'MissAV',
+  R18DEV = 'R18.dev',
 }
 
 /** 导演 */
@@ -202,18 +204,35 @@ export function buildAvNumberQueryVariants(avNumber: string): string[] {
     const padded3 = stripped.padStart(3, '0')
     pushVariant(`${prefix}-${padded3}`)
     pushVariant(`${prefix}-${stripped}`)
+
+    const mgsPrefixMatch = prefix.match(/^\d{3}([A-Z]{2,5})$/)
+    if (mgsPrefixMatch) {
+      const shortPrefix = mgsPrefixMatch[1]!
+      pushVariant(`${shortPrefix}-${padded3}`)
+      pushVariant(`${shortPrefix}-${stripped}`)
+    }
   }
 
   return variants
 }
 
-/** 判断两个番号是否仅存在大小写或分隔符差异。 */
+function stripMgsNumericPrefix(normalized: string): string {
+  const match = normalized.match(/^\d{3}([A-Z]{2,5}\d{2,5})$/)
+  return match ? match[1]! : normalized
+}
+
+/** 判断两个番号是否仅存在大小写、分隔符或 MGS 3 位数字前缀差异。 */
 export function isSameAvNumber(
   expectedAvNumber?: string | null,
   actualAvNumber?: string | null,
 ): boolean {
   const expected = normalizeAvNumber(expectedAvNumber)
-  return Boolean(expected && expected === normalizeAvNumber(actualAvNumber))
+  const actual = normalizeAvNumber(actualAvNumber)
+  if (!expected || !actual)
+    return false
+  if (expected === actual)
+    return true
+  return stripMgsNumericPrefix(expected) === stripMgsNumericPrefix(actual)
 }
 
 /** 判断资料是否属于当前查询番号。 */
