@@ -341,71 +341,70 @@
         </label>
 
         <div class="flex shrink-0 items-center gap-1">
-          <Button
-            v-if="item.isFolder"
-            size="xs"
-            variant="ghost"
-            class="rounded-full text-[#B6F508] hover:bg-[#B6F508]/10"
-            title="将此目录加入非垃圾白名单（含子目录），后续筛选不再列出"
-            @click="markItemFolderNonJunk(item)"
-          >
-            非垃圾目录
-          </Button>
-          <template v-else>
+          <div class="pointer-events-none flex items-center gap-1 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
             <Button
+              v-if="item.isFolder"
               size="xs"
               variant="ghost"
               class="rounded-full text-[#B6F508] hover:bg-[#B6F508]/10"
-              title="将此文件标记为非垃圾，后续筛选不再列出"
-              @click="markItemFileNonJunk(item)"
+              title="将此目录加入非垃圾白名单（含子目录），后续筛选不再列出"
+              @click="markItemFolderNonJunk(item)"
             >
-              非垃圾
+              非垃圾目录
             </Button>
-            <Button
-              v-if="item.cid && item.cid !== '0'"
-              size="xs"
-              variant="ghost"
-              class="rounded-full text-[#A1A1AA] hover:text-[#F4F4F5]"
-              title="将所在目录及子目录标记为非垃圾，目录下视频今后不再列出"
-              @click="markItemParentFolderNonJunk(item)"
-            >
-              排除目录
-            </Button>
-          </template>
-          <div
-            v-if="item.isVideo"
-            class="pointer-events-none flex items-center gap-1 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
-          >
-            <Button
-              v-if="item.pickCode"
-              size="xs"
-              variant="ghost"
-              class="rounded-full"
-              @click="emit('playVideo', item.pickCode)"
-            >
-              <Icon :name="I.PLAY" class="text-xs" />
-              <span>播放</span>
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              class="rounded-full"
-              title="编辑 115 标签"
-              @click="emit('editTags', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
-            >
-              <Icon :name="I.TAG" class="text-xs" />
-              <span>标签</span>
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              class="rounded-full"
-              title="重命名视频"
-              @click="emit('renameFile', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
-            >
-              <Icon :name="I.RENAME" class="text-xs" />
-              <span>改名</span>
-            </Button>
+            <template v-else>
+              <Button
+                size="xs"
+                variant="ghost"
+                class="rounded-full text-[#B6F508] hover:bg-[#B6F508]/10"
+                title="将此文件标记为非垃圾，后续筛选不再列出"
+                @click="markItemFileNonJunk(item)"
+              >
+                非垃圾
+              </Button>
+              <Button
+                v-if="item.cid && item.cid !== '0'"
+                size="xs"
+                variant="ghost"
+                class="rounded-full text-[#A1A1AA] hover:text-[#F4F4F5]"
+                title="将所在目录及子目录标记为非垃圾，目录下视频今后不再列出"
+                @click="markItemParentFolderNonJunk(item)"
+              >
+                排除目录
+              </Button>
+            </template>
+            <template v-if="item.isVideo">
+              <Button
+                v-if="item.pickCode"
+                size="xs"
+                variant="ghost"
+                class="rounded-full"
+                @click="emit('playVideo', item.pickCode)"
+              >
+                <Icon :name="I.PLAY" class="text-xs" />
+                <span>播放</span>
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                class="rounded-full"
+                title="编辑 115 标签"
+                @click="emit('editTags', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
+              >
+                <Icon :name="I.TAG" class="text-xs" />
+                <span>标签</span>
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                class="rounded-full"
+                title="重命名视频"
+                @click="emit('renameFile', { fid: item.fid, cid: item.cid, pickCode: item.pickCode ?? '', name: videoByFidMap.get(item.fid)?.name ?? item.name, size: item.size, duration: item.duration, mtime: item.mtime })"
+              >
+                <Icon :name="I.RENAME" class="text-xs" />
+                <span>改名</span>
+              </Button>
+            </template>
           </div>
           <Button
             v-if="item.category === 'junkFolder'"

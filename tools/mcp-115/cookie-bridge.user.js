@@ -2,7 +2,7 @@
 // @name         115 MCP Cookie Bridge
 // @name:zh-CN   115 MCP 浏览器代理桥
 // @namespace    115-mcp-cookie-bridge
-// @version      0.4.0
+// @version      0.5.0
 // @description  Standalone helper, dual mode: (1) auto-pushes 115 login cookies (incl. httpOnly) to the local MCP bridge where GM_cookie works (Chrome/Edge) for auto renewal; (2) proxy mode - polls the bridge and executes 115 API requests with the browser's login state (115Browser fallback). Independent of any other userscript.
 // @description:zh-CN  独立辅助脚本，双模式：Chrome/Edge 下自动推送 115 登录 Cookie（含 httpOnly）给本地 MCP 桥实现自动续期；115Browser 下退化为代理模式（轮询领任务、用登录态执行请求）。不依赖任何其他脚本。
 // @author       you
@@ -20,7 +20,7 @@
 // @grant        GM_cookie
 // @run-at       document-idle
 // @license      MIT
-// ==/UserScript==
+/** ==/UserScript== */
 
 (function () {
   'use strict'
@@ -84,12 +84,18 @@
   }
 
   function runTask(task) {
-    // GM_xmlhttpRequest 请求 115 域名时自动携带浏览器登录态（含 httpOnly Cookie）
+    /** GM_xmlhttpRequest 请求 115 域名时自动携带浏览器登录态（含 httpOnly Cookie） */
+    const method = task.method || 'GET'
+    const headers = { accept: 'application/json' }
+    if (method === 'POST')
+      headers['content-type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
+
     GM_xmlhttpRequest({
-      method: 'GET',
+      method,
       url: task.url,
       timeout: 20000,
-      headers: { accept: 'application/json' },
+      headers,
+      ...(task.body !== undefined ? { data: task.body } : {}),
       onload: async (res) => {
         try {
           await bridgePost('/result', { id: task.id, status: res.status, body: res.responseText })

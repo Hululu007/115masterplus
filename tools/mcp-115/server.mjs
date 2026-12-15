@@ -12,18 +12,31 @@ import process from 'node:process'
  *   1. 配置文件（默认 %USERPROFILE%\.115-mcp\config.json，可由 MCP_115_CONFIG 覆盖）
  *   2. 本地 HTTP 桥：POST http://127.0.0.1:26315/cookie {"cookie": "..."}（配合 cookie-bridge.user.js）
  *
- * 工具（只读）：
+ * 工具（只读 + 安全写操作）：
  * - list_files { cid?, page?, page_size?, search_value?, order?, asc? }
  * - get_cookie_status {}
+ * - trash_files { file_ids, pid?, dry_run? } （仅移入回收站，绝不永久删除）
+ * - move_files { file_ids, target_cid, dry_run? }
+ * - rename_files { items, dry_run? }
+ * - create_folder { parent_cid?, name }
+ * - star_files { file_ids, starred }
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
+import {
+  buildCreateFolderForm,
+  buildMoveForm,
+  buildRenameForm,
+  buildStarForm,
+  buildTrashForm,
+} from './helpers.mjs'
 
 const CONFIG_PATH = process.env.MCP_115_CONFIG
   ?? path.join(os.homedir(), '.115-mcp', 'config.json')
 const BRIDGE_PORT = Number(process.env.MCP_115_BRIDGE_PORT ?? 26315)
 const FILES_API = 'https://webapi.115.com/files'
+const WEB_API_ORIGIN = 'https://webapi.115.com'
 const TASK_TIMEOUT_MS = 30_000
 
 /** 浏览器代理任务队列：油猴脚本轮询 GET /task 领取任务，POST /result 回传结果 */
@@ -35,10 +48,10 @@ function nextQueuedTask() {
   return taskQueue.shift() ?? null
 }
 
-function enqueueTask(url) {
+function enqueueTask(url, { method = 'GET', body } = {}) {
   return new Promise((resolve, reject) => {
     const id = crypto.randomUUID()
-    const task = { id, url, createdAt: Date.now(), delivered: false }
+    const task = { id, url, method, body, createdAt: Date.now(), delivered: false }
     taskQueue.push(task)
     pendingTasks.set(id, { task, resolve, reject })
     const waiters = [...taskWaiters]
@@ -90,14 +103,44 @@ async function call115(params) {
   return data
 }
 
-async function directFetch(url, cookie) {
+async function call115Post(endpoint, formFields) {
+  const url = new URL(endpoint, WEB_API_ORIGIN)
+  const form = new URLSearchParams()
+  for (const [k, v] of Object.entries(formFields)) {
+    if (v !== undefined && v !== null)
+      form.set(k, String(v))
+  }
+  const body = form.toString()
+  const cookie = loadCookie()
+  const data = cookie
+    ? await directFetch(url, cookie, { method: 'POST', body })
+    : await proxyFetchJson(url.href, { method: 'POST', body })
+  if (!data.state) {
+    throw new Error(`115 API 返回失败: ${JSON.stringify({
+      state: data.state,
+      errno: data.errno ?? null,
+      error: data.error ?? data.message ?? null,
+      noLogin: data.noLogin ?? null,
+    })}`)
+  }
+  return data
+}
+
+async function directFetch(url, cookie, { method = 'GET', body } = {}) {
+  const headers = {
+    cookie,
+    'user-agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+    'referer': 'https://115.com/',
+    'origin': 'https://115.com',
+  }
+  if (method === 'POST')
+    headers['content-type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
+
   const res = await fetch(url, {
-    headers: {
-      cookie,
-      'user-agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
-      'referer': 'https://115.com/',
-    },
+    method,
+    headers,
+    ...(body !== undefined ? { body } : {}),
   })
   if (!res.ok)
     throw new Error(`115 API HTTP ${res.status}`)
@@ -105,8 +148,8 @@ async function directFetch(url, cookie) {
 }
 
 /** 通过油猴脚本代理：GM_xmlhttpRequest 自动携带浏览器登录态（含 httpOnly） */
-async function proxyFetchJson(url) {
-  return enqueueTask(url)
+async function proxyFetchJson(url, options = {}) {
+  return enqueueTask(url, options)
 }
 
 function normalizeItem(item) {
@@ -136,7 +179,7 @@ function summarize(data, offset) {
   }
 }
 
-const server = new McpServer({ name: 'drive115', version: '0.1.0' })
+const server = new McpServer({ name: 'drive115', version: '0.2.0' })
 
 server.registerTool(
   'list_files',
@@ -191,6 +234,146 @@ server.registerTool(
   },
 )
 
+server.registerTool(
+  'trash_files',
+  {
+    title: 'Move 115 files/folders to recycle bin',
+    description:
+      '将指定文件或目录移入 115 回收站（绝不永久删除）。默认 dry_run=true 仅预览校验参数；确认删除时请显式传入 dry_run=false。禁止操作根目录 0。',
+    inputSchema: {
+      file_ids: z.array(z.union([z.string(), z.number()])).min(1).max(100).describe('要移入回收站的文件 fid 或目录 cid 列表（最多 100 项）'),
+      pid: z.union([z.string(), z.number()]).default('0').describe('所在父目录 cid（可选，默认 0）'),
+      dry_run: z.boolean().default(true).describe('是否仅预览校验（默认 true；真正执行须传 false）'),
+    },
+  },
+  async ({ file_ids, pid, dry_run }) => {
+    const form = buildTrashForm(file_ids, pid)
+    if (dry_run) {
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({ dryRun: true, action: 'trash_files', count: file_ids.length, payload: form }, null, 2),
+        }],
+      }
+    }
+    const data = await call115Post('/rb/delete', form)
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({ ok: true, action: 'trash_files', trashedCount: file_ids.length, data }, null, 2),
+      }],
+    }
+  },
+)
+
+server.registerTool(
+  'move_files',
+  {
+    title: 'Move 115 files/folders',
+    description: '将指定文件或目录移动到目标目录 target_cid 下。支持 dry_run 预览。',
+    inputSchema: {
+      file_ids: z.array(z.union([z.string(), z.number()])).min(1).max(100).describe('要移动的文件 fid 或目录 cid 列表'),
+      target_cid: z.union([z.string(), z.number()]).describe('目标父目录 cid（0 = 根目录）'),
+      dry_run: z.boolean().default(false).describe('是否仅预览不实际移动（默认 false）'),
+    },
+  },
+  async ({ file_ids, target_cid, dry_run }) => {
+    const form = buildMoveForm(file_ids, target_cid)
+    if (dry_run) {
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({ dryRun: true, action: 'move_files', count: file_ids.length, targetCid: String(target_cid), payload: form }, null, 2),
+        }],
+      }
+    }
+    const data = await call115Post('/files/move', form)
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({ ok: true, action: 'move_files', movedCount: file_ids.length, targetCid: String(target_cid), data }, null, 2),
+      }],
+    }
+  },
+)
+
+server.registerTool(
+  'rename_files',
+  {
+    title: 'Batch rename 115 files/folders',
+    description: '批量重命名指定的文件或目录。支持 dry_run 预览。',
+    inputSchema: {
+      items: z.array(z.object({
+        id: z.union([z.string(), z.number()]).describe('文件 fid 或目录 cid'),
+        new_name: z.string().min(1).describe('新名称（不能含 / 或 \\）'),
+      })).min(1).max(100).describe('重命名列表'),
+      dry_run: z.boolean().default(false).describe('是否仅预览不实际重命名（默认 false）'),
+    },
+  },
+  async ({ items, dry_run }) => {
+    const form = buildRenameForm(items)
+    if (dry_run) {
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({ dryRun: true, action: 'rename_files', count: items.length, payload: form }, null, 2),
+        }],
+      }
+    }
+    const data = await call115Post('/files/batch_rename', form)
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({ ok: true, action: 'rename_files', renamedCount: items.length, data }, null, 2),
+      }],
+    }
+  },
+)
+
+server.registerTool(
+  'create_folder',
+  {
+    title: 'Create a folder in 115 drive',
+    description: '在指定父目录下新建文件夹。',
+    inputSchema: {
+      parent_cid: z.union([z.string(), z.number()]).default('0').describe('父目录 cid（默认 0 = 根目录）'),
+      name: z.string().min(1).describe('新文件夹名称'),
+    },
+  },
+  async ({ parent_cid, name }) => {
+    const form = buildCreateFolderForm(parent_cid, name)
+    const data = await call115Post('/files/add', form)
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({ ok: true, action: 'create_folder', parentCid: form.pid, name: form.cname, data }, null, 2),
+      }],
+    }
+  },
+)
+
+server.registerTool(
+  'star_files',
+  {
+    title: 'Star or unstar 115 files/folders',
+    description: '批量为 115 文件或目录加星标 / 取消星标。',
+    inputSchema: {
+      file_ids: z.array(z.union([z.string(), z.number()])).min(1).max(100).describe('文件 fid 或目录 cid 列表'),
+      starred: z.boolean().describe('true = 加星标，false = 取消星标'),
+    },
+  },
+  async ({ file_ids, starred }) => {
+    const form = buildStarForm(file_ids, starred)
+    const data = await call115Post('/files/star', form)
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({ ok: true, action: 'star_files', count: file_ids.length, starred, data }, null, 2),
+      }],
+    }
+  },
+)
+
 /** Cookie 桥：油猴脚本 POST /cookie 推送登录态（DSH 探针进程会并发抢端口，失败则用新实例重试） */
 function handleBridge(req, res) {
   const sendJson = (code, obj) => {
@@ -202,14 +385,14 @@ function handleBridge(req, res) {
     const task = nextQueuedTask()
     if (task) {
       task.delivered = true
-      sendJson(200, { ok: true, task: { id: task.id, url: task.url } })
+      sendJson(200, { ok: true, task: { id: task.id, url: task.url, method: task.method, body: task.body } })
       return
     }
     const wake = () => {
       const t = nextQueuedTask()
       if (t) {
         t.delivered = true
-        sendJson(200, { ok: true, task: { id: t.id, url: t.url } })
+        sendJson(200, { ok: true, task: { id: t.id, url: t.url, method: t.method, body: t.body } })
       }
       else {
         sendJson(200, { ok: true, task: null })
