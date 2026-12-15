@@ -13,6 +13,9 @@ export type NativeFolderTarget = 'new' | 'legacy'
 /** 播放器打开方式（当前窗口浮窗 / 新页面） */
 export type PlayerOpenMode = 'overlay' | 'newTab'
 
+/** 播放器锐化引擎模式（自动优先 CAS / 仅 SVG） */
+export type SharpnessEngineSetting = 'auto' | 'svg'
+
 /** 索引与刮削目录归属分类 */
 export type IndexRootCategory = 'jav' | 'cinema'
 
@@ -81,7 +84,10 @@ export interface Settings {
   theme: ThemeMode
   /** 界面语言：跟随系统 / 简体中文 / 繁體中文 / English / 日本語 */
   language: LocaleSetting
-  /** 刮削元数据语言（默认简体中文，仅影响新刮削与手动重新刮削） */
+  /** 播放器画面锐化强度（0–100，默认 0 关闭） */
+  playerSharpness: number
+  /** 播放器锐化引擎（auto=WebGL CAS 优先并自动回退 SVG / svg=仅 SVG） */
+  playerSharpnessEngine: SharpnessEngineSetting
 }
 
 export type UserSettingKey = keyof Settings
@@ -105,6 +111,8 @@ const DEFAULT_SETTINGS: Settings = {
   tmdbProxyUrl: '',
   theme: 'system',
   language: 'auto',
+  playerSharpness: 0,
+  playerSharpnessEngine: 'auto',
 }
 
 /** 监听任务接口 */

@@ -53,6 +53,8 @@
             <SubtitleButton />
           </ExpandableControlGroup>
 
+          <!-- 画面锐化 -->
+          <SharpnessButton />
           <!-- 打点 -->
           <MarkersButton />
           <!-- 倍速控制 -->
@@ -86,6 +88,7 @@ import PlaybackRateButton from './PlaybackRateButton.vue'
 import PlayButton from './PlayButton.vue'
 import ProgressBar from './ProgressBar.vue'
 import QualityButton from './QualityButton.vue'
+import SharpnessButton from './SharpnessButton.vue'
 import SubtitleButton from './SubtitleButton.vue'
 import TheatreButton from './TheatreButton.vue'
 import TimeDisplay from './TimeDisplay.vue'

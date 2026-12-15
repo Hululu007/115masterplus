@@ -1,6 +1,8 @@
 {
   "defaultPreset": "hevc-nvenc-balanced",
   "targetFormat": "MP4 + H.265 (HEVC 10-bit, hvc1) + AAC",
+  "rateControlMode": "constrained-vbr",
+  "maxFps": 30,
   "tempDir": "~/Library/Caches/dev-builds/video-compressor",
   "filter": {
     "strategy": "bitrate-by-resolution",
@@ -13,28 +15,44 @@
         "maxHeight": 576,
         "vdi": [1],
         "encodeAboveMbps": 2.5,
-        "skipHevcBelowMbps": 1.8
+        "skipHevcBelowMbps": 1.8,
+        "targetVideoMbps": 1.5,
+        "maxrateMbps": 2.3,
+        "bufsizeMbps": 3.0,
+        "estimatedGbPerHour": 0.7
       },
       "hd720p": {
         "label": "720P",
         "maxHeight": 720,
         "vdi": [2],
         "encodeAboveMbps": 4.5,
-        "skipHevcBelowMbps": 3.0
+        "skipHevcBelowMbps": 3.0,
+        "targetVideoMbps": 2.5,
+        "maxrateMbps": 3.8,
+        "bufsizeMbps": 5.0,
+        "estimatedGbPerHour": 1.1
       },
       "fhd1080p": {
         "label": "1080P",
         "maxHeight": 1080,
-        "vdi": [3],
+        "vdi": [3, 4],
         "encodeAboveMbps": 7.5,
-        "skipHevcBelowMbps": 4.5
+        "skipHevcBelowMbps": 4.5,
+        "targetVideoMbps": 4.5,
+        "maxrateMbps": 6.8,
+        "bufsizeMbps": 9.0,
+        "estimatedGbPerHour": 1.9
       },
       "uhd4k": {
         "label": "4K / 原画",
         "maxHeight": 9999,
-        "vdi": [4, 5],
+        "vdi": [5, 100],
         "encodeAboveMbps": 18.0,
-        "skipHevcBelowMbps": 12.0
+        "skipHevcBelowMbps": 12.0,
+        "targetVideoMbps": 10.0,
+        "maxrateMbps": 15.0,
+        "bufsizeMbps": 20.0,
+        "estimatedGbPerHour": 4.25
       }
     },
     "alwaysEncodeCodecs": [
@@ -46,37 +64,73 @@
       "wmv3"
     ]
   },
+  "audioPolicy": {
+    "copyIfCodec": "aac",
+    "copyMaxChannels": 2,
+    "copyMaxBitrateKbps": 256,
+    "surroundMinChannels": 6,
+    "surroundBitrate": "384k",
+    "stereoFallbackBitrate": "192k"
+  },
   "validation": {
     "maxDurationDiffSec": 5,
-    "maxSizeRatio": 0.75
+    "maxSizeRatio": 0.75,
+    "vmaf": {
+      "enabledByDefault": false,
+      "minMeanScore": 94,
+      "minSegmentScore": 90,
+      "sampleCount": 3,
+      "sampleDurationSec": 10,
+      "subsample": 5,
+      "model4k": "vmaf_4k_v0.6.1"
+    }
   },
   "presets": {
     "hevc-nvenc-balanced": {
-      "label": "RTX 4090 HEVC 10-bit 均衡（推荐）",
+      "label": "RTX 4090 HEVC 10-bit 统一标准均衡（推荐，码率按分辨率注入）",
       "platform": "nvidia-nvenc",
       "concurrency": 2,
       "container": "mp4",
+      "useTierBitrate": true,
       "inputArgs": [
-        "-hwaccel", "cuda",
-        "-hwaccel_output_format", "cuda"
+        "-hwaccel",
+        "cuda",
+        "-hwaccel_output_format",
+        "cuda"
       ],
       "videoArgs": [
-        "-c:v", "hevc_nvenc",
-        "-profile:v", "main10",
-        "-pix_fmt", "p010le",
-        "-preset", "p6",
-        "-rc", "vbr",
-        "-cq", "22",
-        "-b:v", "0",
-        "-spatial-aq", "1",
-        "-temporal-aq", "1",
-        "-rc-lookahead", "32",
-        "-tag:v", "hvc1"
+        "-c:v",
+        "hevc_nvenc",
+        "-profile:v",
+        "main10",
+        "-pix_fmt",
+        "p010le",
+        "-preset",
+        "p6",
+        "-rc",
+        "vbr",
+        "-spatial-aq",
+        "1",
+        "-temporal-aq",
+        "1",
+        "-rc-lookahead",
+        "32",
+        "-bf",
+        "3",
+        "-b_ref_mode",
+        "middle",
+        "-multipass",
+        "fullres",
+        "-tag:v",
+        "hvc1"
       ],
       "audioArgs": [
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-ac", "2"
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-ac",
+        "2"
       ],
       "muxArgs": ["-movflags", "+faststart"]
     },
@@ -86,26 +140,48 @@
       "concurrency": 2,
       "container": "mp4",
       "inputArgs": [
-        "-hwaccel", "cuda",
-        "-hwaccel_output_format", "cuda"
+        "-hwaccel",
+        "cuda",
+        "-hwaccel_output_format",
+        "cuda"
       ],
       "videoArgs": [
-        "-c:v", "hevc_nvenc",
-        "-profile:v", "main10",
-        "-pix_fmt", "p010le",
-        "-preset", "p7",
-        "-rc", "vbr",
-        "-cq", "20",
-        "-b:v", "0",
-        "-spatial-aq", "1",
-        "-temporal-aq", "1",
-        "-rc-lookahead", "32",
-        "-tag:v", "hvc1"
+        "-c:v",
+        "hevc_nvenc",
+        "-profile:v",
+        "main10",
+        "-pix_fmt",
+        "p010le",
+        "-preset",
+        "p7",
+        "-rc",
+        "vbr",
+        "-cq",
+        "20",
+        "-b:v",
+        "0",
+        "-spatial-aq",
+        "1",
+        "-temporal-aq",
+        "1",
+        "-rc-lookahead",
+        "32",
+        "-bf",
+        "3",
+        "-b_ref_mode",
+        "middle",
+        "-multipass",
+        "qres",
+        "-tag:v",
+        "hvc1"
       ],
       "audioArgs": [
-        "-c:a", "aac",
-        "-b:a", "256k",
-        "-ac", "2"
+        "-c:a",
+        "aac",
+        "-b:a",
+        "256k",
+        "-ac",
+        "2"
       ],
       "muxArgs": ["-movflags", "+faststart"]
     },
@@ -115,45 +191,74 @@
       "concurrency": 2,
       "container": "mp4",
       "inputArgs": [
-        "-hwaccel", "cuda",
-        "-hwaccel_output_format", "cuda"
+        "-hwaccel",
+        "cuda",
+        "-hwaccel_output_format",
+        "cuda"
       ],
       "videoArgs": [
-        "-c:v", "hevc_nvenc",
-        "-profile:v", "main10",
-        "-pix_fmt", "p010le",
-        "-preset", "p6",
-        "-rc", "vbr",
-        "-cq", "25",
-        "-b:v", "0",
-        "-spatial-aq", "1",
-        "-temporal-aq", "1",
-        "-rc-lookahead", "32",
-        "-tag:v", "hvc1"
+        "-c:v",
+        "hevc_nvenc",
+        "-profile:v",
+        "main10",
+        "-pix_fmt",
+        "p010le",
+        "-preset",
+        "p6",
+        "-rc",
+        "vbr",
+        "-cq",
+        "25",
+        "-b:v",
+        "0",
+        "-spatial-aq",
+        "1",
+        "-temporal-aq",
+        "1",
+        "-rc-lookahead",
+        "32",
+        "-bf",
+        "3",
+        "-b_ref_mode",
+        "middle",
+        "-multipass",
+        "qres",
+        "-tag:v",
+        "hvc1"
       ],
       "audioArgs": [
-        "-c:a", "aac",
-        "-b:a", "128k",
-        "-ac", "2"
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-ac",
+        "2"
       ],
       "muxArgs": ["-movflags", "+faststart"]
     },
     "hevc-vt-balanced": {
-      "label": "Mac M4 HEVC 10-bit 均衡（静音挂机推荐）",
+      "label": "Mac M4 HEVC 10-bit 统一标准均衡（静音挂机推荐，码率按分辨率注入）",
       "platform": "macos-videotoolbox",
       "concurrency": 1,
       "container": "mp4",
+      "useTierBitrate": true,
       "videoArgs": [
-        "-c:v", "hevc_videotoolbox",
-        "-profile:v", "main10",
-        "-pix_fmt", "p010le",
-        "-q:v", "60",
-        "-tag:v", "hvc1"
+        "-c:v",
+        "hevc_videotoolbox",
+        "-profile:v",
+        "main10",
+        "-pix_fmt",
+        "p010le",
+        "-tag:v",
+        "hvc1"
       ],
       "audioArgs": [
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-ac", "2"
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-ac",
+        "2"
       ],
       "muxArgs": ["-movflags", "+faststart"]
     },
@@ -163,16 +268,24 @@
       "concurrency": 1,
       "container": "mp4",
       "videoArgs": [
-        "-c:v", "hevc_videotoolbox",
-        "-profile:v", "main10",
-        "-pix_fmt", "p010le",
-        "-q:v", "65",
-        "-tag:v", "hvc1"
+        "-c:v",
+        "hevc_videotoolbox",
+        "-profile:v",
+        "main10",
+        "-pix_fmt",
+        "p010le",
+        "-q:v",
+        "65",
+        "-tag:v",
+        "hvc1"
       ],
       "audioArgs": [
-        "-c:a", "aac",
-        "-b:a", "256k",
-        "-ac", "2"
+        "-c:a",
+        "aac",
+        "-b:a",
+        "256k",
+        "-ac",
+        "2"
       ],
       "muxArgs": ["-movflags", "+faststart"]
     },
@@ -182,16 +295,24 @@
       "concurrency": 1,
       "container": "mp4",
       "videoArgs": [
-        "-c:v", "hevc_videotoolbox",
-        "-profile:v", "main10",
-        "-pix_fmt", "p010le",
-        "-q:v", "55",
-        "-tag:v", "hvc1"
+        "-c:v",
+        "hevc_videotoolbox",
+        "-profile:v",
+        "main10",
+        "-pix_fmt",
+        "p010le",
+        "-q:v",
+        "55",
+        "-tag:v",
+        "hvc1"
       ],
       "audioArgs": [
-        "-c:a", "aac",
-        "-b:a", "128k",
-        "-ac", "2"
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-ac",
+        "2"
       ],
       "muxArgs": ["-movflags", "+faststart"]
     }

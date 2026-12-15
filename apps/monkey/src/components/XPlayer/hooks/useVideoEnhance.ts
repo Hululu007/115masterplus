@@ -1,6 +1,23 @@
 import type { PlayerContext } from './usePlayerProvide'
+import type { SharpnessEngineSetting } from '@/utils/userSettings'
 import { useClamp } from '@vueuse/math'
-import { computed, toValue } from 'vue'
+import { computed, toValue, watch } from 'vue'
+import { userSettings } from '@/utils/userSettings'
+import { useCasSharpen } from './useCasSharpen'
+
+export interface SharpnessPreset {
+  id: 'off' | 'subtle' | 'standard' | 'strong'
+  label: string
+  value: number
+  hint: string
+}
+
+export const SHARPNESS_PRESETS: readonly SharpnessPreset[] = [
+  { id: 'off', label: '关闭', value: 0, hint: '原始画面' },
+  { id: 'subtle', label: '轻度', value: 30, hint: '微提清晰度，几乎无噪点' },
+  { id: 'standard', label: '标准', value: 55, hint: '推荐日常观影' },
+  { id: 'strong', label: '强力', value: 80, hint: '适合低码率 / 偏糊片源' },
+]
 
 /** 增强参数配置 */
 interface EnhanceParamConfig {
@@ -89,6 +106,49 @@ export function useVideoEnhance(ctx: PlayerContext) {
 
   /** 增强参数 */
   const enhanceParams = useEnhanceParams(ENHANCE_CONFIGS)
+
+  const initialSharpness = Math.max(0, Math.min(100, Number(userSettings.value.playerSharpness ?? 0) || 0))
+  enhanceParams.values.sharpness.value = initialSharpness
+
+  watch(enhanceParams.values.sharpness, (val) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(val)))
+    if (userSettings.value.playerSharpness !== clamped)
+      userSettings.value.playerSharpness = clamped
+  }, { flush: 'sync' })
+
+  watch(
+    () => userSettings.value.playerSharpness,
+    (val) => {
+      const clamped = Math.max(0, Math.min(100, Number(val ?? 0) || 0))
+      if (enhanceParams.values.sharpness.value !== clamped)
+        enhanceParams.values.sharpness.value = clamped
+    },
+    { flush: 'sync' },
+  )
+
+  const sharpnessEngine = computed<SharpnessEngineSetting>({
+    get: () => userSettings.value.playerSharpnessEngine ?? 'auto',
+    set: (mode) => {
+      userSettings.value.playerSharpnessEngine = mode
+    },
+  })
+
+  const { casStatus, isCasActive } = useCasSharpen({
+    containerRef: ctx.refs.playerElementRef,
+    sharpness: enhanceParams.values.sharpness,
+    engineSetting: sharpnessEngine,
+    sourceKey: computed(() => ctx.source.current.value?.url ?? ''),
+  })
+
+  const activeSharpnessEngine = computed<'off' | 'cas' | 'svg'>(() => {
+    if (enhanceParams.values.sharpness.value <= 0)
+      return 'off'
+    return isCasActive.value ? 'cas' : 'svg'
+  })
+
+  function applySharpnessPreset(value: number) {
+    enhanceParams.values.sharpness.value = Math.max(0, Math.min(100, Math.round(value)))
+  }
 
   /**
    * 获取亮度调整参数
@@ -613,9 +673,9 @@ export function useVideoEnhance(ctx: PlayerContext) {
    * 3. 专注于效果而非复杂度
    */
   const getSharpnessParams = computed(() => {
-    /** 当锐化为0时，返回默认参数（不改变图像） */
+    /** 当锐化为0或已由 WebGL CAS 接管时，关闭 SVG 锐化避免双重锐化 */
     const sharpness = toValue(enhanceParams.values.sharpness)
-    if (sharpness === 0) {
+    if (sharpness <= 0 || isCasActive.value) {
       return {
         enabled: false,
         amount: 0,
@@ -625,9 +685,8 @@ export function useVideoEnhance(ctx: PlayerContext) {
     /** 0 到 1 */
     const value = sharpness / 100
 
-    // 简化的锐化强度计算
-    /** 0-2.0，强锐化效果 */
-    const amount = value * 2.0
+    /** 精细 Unsharp Mask 强度曲线（配合 0.65px 半径减少白边光晕） */
+    const amount = (value ** 1.15) * 1.4
 
     return {
       enabled: true,
@@ -811,10 +870,10 @@ export function useVideoEnhance(ctx: PlayerContext) {
               sharpnessParams.enabled
                 ? `
             <!-- 创建模糊版本 -->
-            <feGaussianBlur 
+            <feGaussianBlur
               result="blurred"
               in="skinWhitening"
-              stdDeviation="1.0"
+              stdDeviation="0.65"
             />
             <!-- 标准Unsharp Mask：原图 + (原图 - 模糊图) * 强度 -->
             <!-- 第一步：计算高频细节 (原图 - 模糊图) -->
@@ -848,14 +907,22 @@ export function useVideoEnhance(ctx: PlayerContext) {
     `
   })
 
+  const hasNonSharpnessFilter = computed(() => {
+    return (Object.keys(ENHANCE_CONFIGS) as Array<keyof typeof ENHANCE_CONFIGS>).some((key) => {
+      if (key === 'sharpness')
+        return false
+      return enhanceParams.values[key].value !== ENHANCE_CONFIGS[key].defaultValue
+    })
+  })
+
   /**
    * 获取滤镜CSS样式
    *
    * @returns 滤镜CSS样式对象或空对象
    */
   const getFilterStyle = computed(() => {
-    // 如果所有参数都为默认值(0)，不应用任何滤镜样式
-    if (!enhanceParams.isEnabled.value) {
+    const needsSvgFilter = hasNonSharpnessFilter.value || getSharpnessParams.value.enabled
+    if (!needsSvgFilter) {
       if (disabledHDR.value) {
         return {
           'filter': 'brightness(1)',
@@ -865,7 +932,6 @@ export function useVideoEnhance(ctx: PlayerContext) {
       return {}
     }
 
-    // 当有任何参数不为0时，返回滤镜样式
     return {
       'filter': `url(#${filterName})`,
       'webkit-filter': `url(#${filterName})`,
@@ -874,9 +940,15 @@ export function useVideoEnhance(ctx: PlayerContext) {
 
   return {
     ENHANCE_PARAMS_CONFIG: ENHANCE_CONFIGS,
+    SHARPNESS_PRESETS,
     disabledHDR,
     filterName,
     enhanceParams,
+    sharpnessEngine,
+    casStatus,
+    isCasActive,
+    activeSharpnessEngine,
+    applySharpnessPreset,
     renderFilter,
     getFilterStyle,
   }

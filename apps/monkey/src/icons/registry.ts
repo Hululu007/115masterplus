@@ -75,6 +75,7 @@ export const I = {
   ABOUT: 'ph:info-bold',
   GLOBE: 'ph:globe-bold',
   COLOR_ADJUST: 'ph:palette-bold',
+  SHARPNESS: 'ph:sparkle-bold',
   LOADING: 'ph:circle-notch-bold',
   ERROR: 'ph:bug-bold',
   AUTO_LOAD: 'ph:arrows-clockwise-bold',

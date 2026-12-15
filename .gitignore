@@ -54,3 +54,8 @@ __diffs__
 /apps/monkey/output/
 /.scratch/115-next/
 /design-qa.md
+
+# Local environment & credentials
+.env
+.env.*
+!.env.example

@@ -1,0 +1,9 @@
+{
+  "name": "@local/115-mcp",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "exports": { "./locale/*.json": "./locale/*.json", "./icon": "./icon.svg" },
+  "files": ["cordis.patch.yml", "docs", "icon.svg", "locale/*.json"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}
