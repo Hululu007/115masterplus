@@ -70,6 +70,7 @@ import {
   dissolveManualCollectionRecord,
   isAdLibraryEntry,
   isAdVideo,
+  isHardJunkLibraryEntry,
   isLtxFileName,
   MANUAL_AV_BINDINGS_STORAGE_KEY,
   MANUAL_COLLECTIONS_STORAGE_KEY,
@@ -787,11 +788,19 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
         .map(entry => entry.mediaKey),
     ),
   )
+  const hardJunkEntryKeySet = computed(() =>
+    new Set(
+      entries.value
+        .filter(entry => isHardJunkLibraryEntry(entry))
+        .map(entry => entry.mediaKey),
+    ),
+  )
+  const excludedWallEntryKeySet = computed(() =>
+    hideAdVideos.value ? adEntryKeySet.value : hardJunkEntryKeySet.value,
+  )
   const adEntryCount = computed(() => adEntryKeySet.value.size)
   const visibleEntries = computed(() =>
-    hideAdVideos.value
-      ? entries.value.filter(entry => !adEntryKeySet.value.has(entry.mediaKey))
-      : entries.value,
+    entries.value.filter(entry => !excludedWallEntryKeySet.value.has(entry.mediaKey)),
   )
   const totalVisibleEntryCount = computed(() => visibleEntries.value.length)
   const playlistMembership = computed(() =>
@@ -801,11 +810,9 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     buildWatchHistoryIndex(watchHistory.value, entries.value),
   )
   const historyCount = computed(() => {
-    if (!hideAdVideos.value)
-      return watchHistoryIndex.value.entryKeys.size
     let count = 0
     for (const key of watchHistoryIndex.value.entryKeys) {
-      if (!adEntryKeySet.value.has(key))
+      if (!excludedWallEntryKeySet.value.has(key))
         count += 1
     }
     return count
@@ -814,9 +821,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     const counts: Record<string, number> = {}
     for (const playlist of playlists.value) {
       const resolved = playlistMembership.value.resolvedEntriesByPlaylistId.get(playlist.id) ?? []
-      counts[playlist.id] = hideAdVideos.value
-        ? resolved.filter(entry => !adEntryKeySet.value.has(entry.mediaKey)).length
-        : resolved.length
+      counts[playlist.id] = resolved.filter(entry => !excludedWallEntryKeySet.value.has(entry.mediaKey)).length
     }
     return counts
   })
@@ -838,7 +843,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
               historyOrderMap: watchHistoryIndex.value.orderMap,
             }
           : {}),
-        ...(hideAdVideos.value ? { excludeKeys: adEntryKeySet.value } : {}),
+        excludeKeys: excludedWallEntryKeySet.value,
         mediaNotes: mediaNotes.value,
         actorNotes: actorNotes.value,
       },

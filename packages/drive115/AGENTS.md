@@ -163,3 +163,9 @@ import { handleError } from '@115master/drive115'
 const result = handleError(error)
 if (result.action === 'relogin')
   showLoginDialog()
+```
+
+## 已知实测注意（UploadApi）
+
+- 2026-12-15 实盘调用 `/3.0/getuploadinfo.php` 返回 `{"endpoint":"https://oss-cn-shenzhen.aliyuncs.com","gettokenurl":...}`（`endpoint` 自带 `https://` 前缀且缺少 `bucket` 字段），导致 `MultipartUpload` 内部的 `ossHostname(info)` 拼接出非法主机名 `undefined.https` 并触发 `ECONNRESET`。
+- 在 `ossHostname` / `MultipartUpload` 修复适配前，Node 端上传 `<= 5 GB` 文件建议直接调用 `drive115.upload.initUpload`（`/3.0/sampleinitupload.php` 返回顶层 `{ host, object, accessid, policy, signature, callback }`）并用 `FormData` 直传 `oss.host`。

@@ -7,6 +7,8 @@ import {
   buildRenameForm,
   buildStarForm,
   buildTrashForm,
+  queryLibraryByActor,
+  searchLibraryIndex,
 } from '../helpers.mjs'
 
 describe('mcp-115 写操作参数构造与安全护栏', () => {
@@ -54,5 +56,58 @@ describe('mcp-115 写操作参数构造与安全护栏', () => {
   it('buildStarForm 构造逗号分隔的 file_id', () => {
     assert.deepEqual(buildStarForm(['1', '2'], true), { file_id: '1,2', star: '1' })
     assert.deepEqual(buildStarForm(['1'], false), { file_id: '1', star: '0' })
+  })
+})
+
+describe('mcp-115 刮削索引查询', () => {
+  const sampleIndex = {
+    version: 1,
+    updatedAt: 1700000000,
+    actorAliases: {
+      三上悠亚: ['鬼头桃菜'],
+    },
+    entries: [
+      {
+        mediaKey: 'jav:SSIS-001',
+        externalId: 'SSIS-001',
+        title: 'SSIS-001 示例',
+        kind: 'jav',
+        year: 2023,
+        actors: ['鬼头桃菜', '吉村卓'],
+        genres: ['单体作品', '高画质'],
+        starred: true,
+        marked: false,
+        files: [{ fid: '101', cid: '10', pickCode: 'pc101', name: 'SSIS-001.mp4', size: 2_500_000_000 }],
+      },
+      {
+        mediaKey: 'jav:ABP-002',
+        externalId: 'ABP-002',
+        title: 'ABP-002 示例',
+        kind: 'jav',
+        year: 2022,
+        actors: ['桃乃木かな'],
+        genres: ['美少女'],
+        starred: false,
+        marked: true,
+        files: [{ fid: '202', cid: '20', pickCode: 'pc202', name: 'ABP-002.mp4', size: 1_200_000_000 }],
+      },
+    ],
+  }
+
+  it('queryLibraryByActor 支持规范名与曾用名反向匹配', () => {
+    const res = queryLibraryByActor(sampleIndex, { actor: '三上悠亚' })
+    assert.equal(res.totalEntries, 1)
+    assert.equal(res.entries[0].externalId, 'SSIS-001')
+    assert.deepEqual(res.matchedActors, ['鬼头桃菜'])
+  })
+
+  it('searchLibraryIndex 支持多关键词交集与星标/打点过滤', () => {
+    const res1 = searchLibraryIndex(sampleIndex, { keyword: '鬼头 单体' })
+    assert.equal(res1.totalEntries, 1)
+    assert.equal(res1.entries[0].mediaKey, 'jav:SSIS-001')
+
+    const res2 = searchLibraryIndex(sampleIndex, { onlyMarked: true })
+    assert.equal(res2.totalEntries, 1)
+    assert.equal(res2.entries[0].mediaKey, 'jav:ABP-002')
   })
 })

@@ -50,7 +50,9 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 import { Layout, Main, Sider, useToast } from '@/components'
 import { useCloudDownloadAction } from '@/hooks/useDriveAction/useCloudDownloadAction'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import { buildCompactLibraryIndexPayload, pushLibraryIndexToMcpBridge } from '@/utils/mcpBridge'
 import { setThemeOverride } from '@/utils/theme'
+import { userSettings } from '@/utils/userSettings'
 import ActorFilterBar from './components/ActorFilterBar.vue'
 import AddToPlaylistDialog from './components/AddToPlaylistDialog.vue'
 import FilterBar from './components/FilterBar.vue'
@@ -231,7 +233,36 @@ onMounted(async () => {
   await store.init({ refreshIfInitialized: true })
 })
 
+let mcpSyncTimer: ReturnType<typeof setTimeout> | null = null
+
+function scheduleMcpIndexSync() {
+  if (!userSettings.value.enableMcpBridge || store.entries.length === 0)
+    return
+  if (mcpSyncTimer !== null)
+    clearTimeout(mcpSyncTimer)
+  mcpSyncTimer = setTimeout(() => {
+    mcpSyncTimer = null
+    if (!userSettings.value.enableMcpBridge || store.entries.length === 0)
+      return
+    const payload = buildCompactLibraryIndexPayload(store.entries, store.customActorMerges)
+    void pushLibraryIndexToMcpBridge(payload)
+  }, 4000)
+}
+
+watch(
+  [() => userSettings.value.enableMcpBridge, () => store.entries.length, () => store.customActorMerges],
+  ([enabled]) => {
+    if (enabled)
+      scheduleMcpIndexSync()
+  },
+  { immediate: true },
+)
+
 onUnmounted(() => {
+  if (mcpSyncTimer !== null) {
+    clearTimeout(mcpSyncTimer)
+    mcpSyncTimer = null
+  }
   setThemeOverride(null)
 })
 </script>

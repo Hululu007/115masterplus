@@ -88,6 +88,10 @@ export interface Settings {
   playerSharpness: number
   /** 播放器锐化引擎（auto=WebGL CAS 优先并自动回退 SVG / svg=仅 SVG） */
   playerSharpnessEngine: SharpnessEngineSetting
+  /** 是否启用本地 MCP 桥接（自动向本机 mcp-115 同步登录态与刮削索引） */
+  enableMcpBridge: boolean
+  /** 本地 MCP 桥接端口（默认 26315） */
+  mcpBridgePort: number
 }
 
 export type UserSettingKey = keyof Settings
@@ -113,6 +117,8 @@ const DEFAULT_SETTINGS: Settings = {
   language: 'auto',
   playerSharpness: 0,
   playerSharpnessEngine: 'auto',
+  enableMcpBridge: false,
+  mcpBridgePort: 26315,
 }
 
 /** 监听任务接口 */

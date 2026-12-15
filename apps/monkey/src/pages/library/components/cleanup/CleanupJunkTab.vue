@@ -8,16 +8,16 @@
             <span>网页 / 快捷方式（{{ JUNK_EXTENSION_GROUPS.web.join(', ') }}）</span>
           </label>
           <label class="flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]">
+            <input v-model="scanCategories.adImage" type="checkbox" class="checkbox checkbox-xs">
+            <span>广告图片（{{ JUNK_EXTENSION_GROUPS.adImage.join(', ') }} · 仅匹配广告特征）</span>
+          </label>
+          <label class="flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]">
             <input v-model="scanCategories.textMagnet" type="checkbox" class="checkbox checkbox-xs">
             <span>文本 / 磁力 / 种子（{{ JUNK_EXTENSION_GROUPS.textMagnet.join(', ') }}）</span>
           </label>
           <label class="flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]">
             <input v-model="scanCategories.executable" type="checkbox" class="checkbox checkbox-xs">
             <span>安装包 / 脚本（{{ JUNK_EXTENSION_GROUPS.executable.join(', ') }}）</span>
-          </label>
-          <label class="flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]">
-            <input v-model="scanCategories.adImage" type="checkbox" class="checkbox checkbox-xs">
-            <span>广告图片（{{ JUNK_EXTENSION_GROUPS.adImage.join(', ') }} · 仅匹配广告特征）</span>
           </label>
           <label class="flex cursor-pointer items-center gap-1.5 text-xs text-[#A1A1AA]">
             <input v-model="scanCategories.adVideo" type="checkbox" class="checkbox checkbox-xs">
@@ -729,11 +729,11 @@ watch(allJunkItems, (items) => {
 
 const junkCategoryTabs = computed(() => [
   { value: 'all' as const, label: '全部', count: allJunkItems.value.length },
-  { value: 'adImage' as const, label: '广告图片', count: allJunkItems.value.filter(i => i.category === 'adImage').length },
-  { value: 'adVideo' as const, label: '疑似广告视频', count: allJunkItems.value.filter(i => i.category === 'adVideo').length },
   { value: 'web' as const, label: '网页/快捷方式', count: allJunkItems.value.filter(i => i.category === 'web').length },
+  { value: 'adImage' as const, label: '广告图片', count: allJunkItems.value.filter(i => i.category === 'adImage').length },
   { value: 'textMagnet' as const, label: '文本/磁力/种子', count: allJunkItems.value.filter(i => i.category === 'textMagnet').length },
   { value: 'executable' as const, label: '安装包/脚本', count: allJunkItems.value.filter(i => i.category === 'executable').length },
+  { value: 'adVideo' as const, label: '疑似广告视频', count: allJunkItems.value.filter(i => i.category === 'adVideo').length },
   { value: 'emptyFolder' as const, label: '空文件夹', count: allJunkItems.value.filter(i => i.category === 'emptyFolder').length },
   { value: 'junkFolder' as const, label: '垃圾文件夹', count: allJunkItems.value.filter(i => i.category === 'junkFolder').length },
 ])

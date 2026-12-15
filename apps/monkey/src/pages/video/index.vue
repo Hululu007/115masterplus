@@ -7,6 +7,7 @@
     :class="[
       styles.container.main,
       props.overlay ? styles.container.mainOverlay : styles.container.mainStandalone,
+      !props.overlay && !isViewportFill && '[scrollbar-gutter:stable]',
       isViewportFill && styles.container.mainTheatre,
       isFullscreen && styles.container.mainFullscreen,
     ]"
@@ -56,6 +57,18 @@
               {{ standaloneMetaSub }}
             </p>
           </div>
+          <Button
+            v-if="activeMediaKey"
+            size="xs"
+            variant="ghost"
+            data-video-open-detail
+            class="shrink-0 gap-1 rounded-full bg-white/10 px-3 text-xs text-white/90 hover:bg-white/20 hover:text-white"
+            title="查看作品详情页"
+            @click="handleOpenDetail(activeMediaKey)"
+          >
+            <Icon :name="I.TOAST_INFO" class="size-3.5" />
+            <span>作品详情</span>
+          </Button>
         </div>
 
         <div
@@ -167,6 +180,23 @@
                     </Button>
                   </div>
 
+                  <div v-if="activeMediaKey" class="x-player-header-group">
+                    <!-- 作品详情页 -->
+                    <Button
+                      variant="ghost"
+                      shape="circle"
+                      :class="styles.controls.btn.root"
+                      aria-label="作品详情"
+                      title="查看作品详情页"
+                      @click="handleOpenDetail(activeMediaKey)"
+                    >
+                      <Icon
+                        :name="I.TOAST_INFO"
+                        :class="styles.controls.btn.icon"
+                      />
+                    </Button>
+                  </div>
+
                   <div class="x-player-header-group">
                     <!-- 播放列表切换按钮 -->
                     <Button
@@ -232,8 +262,10 @@
                 <Playlist
                   :pick-code="params.pickCode.value"
                   :playlist="DataPlaylist"
+                  :media-key-map="pickCodeToMediaKeyMap"
                   @play="handleChangeVideo"
                   @close="handleClosePlaylist"
+                  @open-detail="handleOpenDetail"
                 />
               </div>
             </aside>
@@ -279,8 +311,10 @@
       <Playlist
         :pick-code="params.pickCode.value"
         :playlist="DataPlaylist"
+        :media-key-map="pickCodeToMediaKeyMap"
         @play="handleChangeVideo"
         @close="handleClosePlaylist"
+        @open-detail="handleOpenDetail"
       />
     </Drawer>
   </div>
@@ -303,7 +337,7 @@ import { format } from '@115master/utils'
 import { breakpointsTailwind, useBreakpoints, useEventListener, useThrottleFn, useTitle } from '@vueuse/core'
 import { cloneDeep } from 'lodash'
 import { computed, h, nextTick, onMounted, ref, shallowRef, toValue, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import iinaIcon from '@/assets/icons/iina-icon.png'
 import { useToast } from '@/components'
 import { ACTION_GROUPS } from '@/components/XPlayer/components/Shortcuts/shortcuts.const'
@@ -353,6 +387,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   selectPickCode: [pickCode: string]
+  openDetail: [mediaKey: string]
 }>()
 
 const styles = clsx({
@@ -430,6 +465,7 @@ const isViewportFill = computed(() => isFullscreen.value || preferences.value.th
 const showMovieInfo = useUserSetting('enablePlayerMovieInfo')
 /** 参数 */
 const route = useRoute()
+const router = useRouter()
 const initialMarkersOnly = computed(() => {
   if (props.markersOnly)
     return true
@@ -474,11 +510,42 @@ function findLibraryEntryByPickCode(pickCode: string) {
 const activeLibraryEntry = computed(() =>
   findLibraryEntryByPickCode(toValue(params.pickCode) || DataFileInfo.state.pick_code || ''),
 )
+const pickCodeToMediaKeyMap = computed<Map<string, string>>(() => {
+  const map = new Map<string, string>()
+  try {
+    for (const entry of useMediaLibraryStore().entries) {
+      for (const file of entry.files) {
+        if (file.pickCode && !map.has(file.pickCode))
+          map.set(file.pickCode, entry.mediaKey)
+      }
+    }
+  }
+  catch {
+    // 忽略非 Pinia 环境
+  }
+  return map
+})
 const resolvedLibraryMeta = computed(() =>
   activeLibraryEntry.value?.meta
   ?? DataMovieInfo.libraryMetaState.state.value
   ?? null,
 )
+const activeMediaKey = computed(() =>
+  activeLibraryEntry.value?.mediaKey || resolvedLibraryMeta.value?.mediaKey || '',
+)
+
+function handleOpenDetail(mediaKey: string) {
+  if (!mediaKey)
+    return
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {})
+  }
+  if (props.overlay) {
+    emit('openDetail', mediaKey)
+    return
+  }
+  void router.push({ name: 'library-detail', params: { mediaKey } })
+}
 const standaloneCode = computed(() =>
   activeLibraryEntry.value?.externalId
   || (resolvedLibraryMeta.value?.kind === 'jav' ? resolvedLibraryMeta.value.externalId : '')
@@ -1038,6 +1105,14 @@ function getActionNameTip(
 
 // 挂载
 onMounted(async () => {
+  if (!props.overlay) {
+    try {
+      void useMediaLibraryStore().init()
+    }
+    catch {
+      // 忽略非 Pinia 环境
+    }
+  }
   await loadData()
 })
 

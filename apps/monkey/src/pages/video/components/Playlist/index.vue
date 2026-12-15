@@ -46,7 +46,9 @@
           :key="item.pc"
           :item="item"
           :active="item.pc === pickCode"
+          :media-key="props.mediaKeyMap?.get(item.pc)"
           @play="handlePlay"
+          @open-detail="mediaKey => emit('openDetail', mediaKey)"
         />
         <div :class="styles.playlist.divider" />
       </template>
@@ -68,11 +70,13 @@ import PlaylistItem from './item.vue'
 const props = defineProps<{
   playlist: ReturnType<typeof useDataPlaylist>
   pickCode?: string
+  mediaKeyMap?: Map<string, string>
 }>()
 
 const emit = defineEmits<{
   play: [item: Share.Entity.FilesItem]
   close: []
+  openDetail: [mediaKey: string]
 }>()
 
 /** 样式常量定义 */

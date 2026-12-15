@@ -15,6 +15,7 @@ import { checkUserAgent } from './utils/checkUserAgent'
 import { debugInfo } from './utils/debugInfo'
 import { appLogger } from './utils/logger'
 import { installNativeDeleteCapture } from './utils/mediaIndex/nativeDeleteSync'
+import { initMcpBridgeWatcher } from './utils/mcpBridge'
 
 const routerLogger = appLogger.sub('Router')
 
@@ -74,6 +75,7 @@ checkUserAgent()
 if (window.top === window.self && window.location.hostname === '115.com') {
   installOfficialFileCapture()
   installNativeDeleteCapture()
+  initMcpBridgeWatcher()
 }
 
 /** 路由匹配 */

@@ -16,11 +16,14 @@ export {
   DEFAULT_LIBRARY_AD_MAX_DURATION_SEC,
   DEFAULT_LIBRARY_AD_MAX_SIZE_MB,
   detectAdVideos,
+  HARD_JUNK_VIDEO_NAMES,
   hasAdImagePattern,
   isAdImageExtension,
   isAdImageFile,
   isAdLibraryEntry,
   isAdVideo,
+  isHardJunkLibraryEntry,
+  isHardJunkVideoName,
   JUNK_EXTENSION_GROUPS,
   normalizeAdMatchMode,
 } from './adVideoDetect'
@@ -631,192 +634,128 @@ export async function scanDriveJunkFiles(options: {
   let succeededTasks = 0
   let firstError: unknown
 
-  for (const suffix of suffixes) {
-    throwIfAborted(options.signal)
-    let offset = 0
-    let suffixSucceeded = false
+  async function scanSuffixList(targetSuffixes: string[]) {
+    for (const suffix of targetSuffixes) {
+      throwIfAborted(options.signal)
+      let offset = 0
+      let suffixSucceeded = false
 
-    try {
-      let useFallbackListing = false
-      const seenRawFids = new Set<string>()
-      while (true) {
-        throwIfAborted(options.signal)
+      try {
+        let useFallbackListing = false
+        const seenRawFids = new Set<string>()
+        while (true) {
+          throwIfAborted(options.signal)
 
-        let list: DriveFilesItem[] = []
-        if (!useFallbackListing) {
-          try {
-            const searchRes = await api.searchFiles(
+          let list: DriveFilesItem[] = []
+          if (!useFallbackListing) {
+            try {
+              const searchRes = await api.searchFiles(
+                {
+                  aid: 1,
+                  cid: rootCid,
+                  search_value: `.${suffix}`,
+                  suffix,
+                  offset,
+                  limit: PAGE_LIMIT,
+                  fc: 2,
+                  show_dir: 0,
+                  format: 'json',
+                },
+                options.signal,
+              )
+              list = Array.isArray(searchRes.data) ? searchRes.data : []
+              if (offset === 0 && list.length === 0)
+                useFallbackListing = true
+            }
+            catch (searchError) {
+              if (isAbortLikeError(searchError, options.signal))
+                throw searchError
+              useFallbackListing = true
+            }
+          }
+
+          if (useFallbackListing) {
+            const fallbackRes = await api.getFilesWithFallback(
               {
                 aid: 1,
                 cid: rootCid,
-                search_value: `.${suffix}`,
-                suffix,
                 offset,
                 limit: PAGE_LIMIT,
-                fc: 2,
                 show_dir: 0,
+                suffix,
+                r_all: 1,
+                o: 'user_ptime',
+                asc: 0,
+                custom_order: 1,
                 format: 'json',
+                cur: 0,
+                natsort: 0,
               },
               options.signal,
             )
-            list = Array.isArray(searchRes.data) ? searchRes.data : []
-            if (offset === 0 && list.length === 0)
-              useFallbackListing = true
+            list = Array.isArray(fallbackRes.data) ? fallbackRes.data : []
           }
-          catch (searchError) {
-            if (isAbortLikeError(searchError, options.signal))
-              throw searchError
-            useFallbackListing = true
-          }
-        }
 
-        if (useFallbackListing) {
-          const fallbackRes = await api.getFilesWithFallback(
-            {
-              aid: 1,
-              cid: rootCid,
-              offset,
-              limit: PAGE_LIMIT,
-              show_dir: 0,
-              suffix,
-              r_all: 1,
-              o: 'user_ptime',
-              asc: 0,
-              custom_order: 1,
-              format: 'json',
-              cur: 0,
-              natsort: 0,
-            },
-            options.signal,
+          const category = classifyExtension(suffix)
+          const { pageAdded, sawNewRawFid } = collectPageJunkItems(
+            list,
+            seenRawFids,
+            byFid,
+            category,
+            `匹配后缀 .${suffix}`,
+            suffix,
+            options.excludedFids,
+            options.excludedCids,
           )
-          list = Array.isArray(fallbackRes.data) ? fallbackRes.data : []
+          if (pageAdded.length > 0)
+            options.onBatch?.(pageAdded)
+
+          suffixSucceeded = true
+
+          if (list.length < PAGE_LIMIT || (list.length > 0 && !sawNewRawFid))
+            break
+
+          options.onProgress?.({
+            scannedSuffixes,
+            totalSuffixes,
+            currentLabel: `.${suffix}`,
+            found: byFid.size,
+          })
+
+          offset += PAGE_LIMIT
+          await delayWithAbort(pageDelayMs, options.signal)
         }
-
-        const category = classifyExtension(suffix)
-        const { pageAdded, sawNewRawFid } = collectPageJunkItems(
-          list,
-          seenRawFids,
-          byFid,
-          category,
-          `匹配后缀 .${suffix}`,
-          suffix,
-          options.excludedFids,
-          options.excludedCids,
-        )
-        if (pageAdded.length > 0)
-          options.onBatch?.(pageAdded)
-
-        suffixSucceeded = true
-
-        if (list.length < PAGE_LIMIT || (list.length > 0 && !sawNewRawFid))
-          break
-
-        options.onProgress?.({
-          scannedSuffixes,
-          totalSuffixes,
-          currentLabel: `.${suffix}`,
-          found: byFid.size,
-        })
-
-        offset += PAGE_LIMIT
-        await delayWithAbort(pageDelayMs, options.signal)
       }
+      catch (error) {
+        if (isAbortLikeError(error, options.signal))
+          throw error
+        if (firstError === undefined)
+          firstError = error
+      }
+
+      if (suffixSucceeded)
+        succeededTasks += 1
+
+      scannedSuffixes += 1
+      options.onProgress?.({
+        scannedSuffixes,
+        totalSuffixes,
+        currentLabel: `.${suffix}`,
+        found: byFid.size,
+      })
+
+      if (scannedSuffixes < totalSuffixes)
+        await delayWithAbort(pageDelayMs, options.signal)
     }
-    catch (error) {
-      if (isAbortLikeError(error, options.signal))
-        throw error
-      if (firstError === undefined)
-        firstError = error
-    }
-
-    if (suffixSucceeded)
-      succeededTasks += 1
-
-    scannedSuffixes += 1
-    options.onProgress?.({
-      scannedSuffixes,
-      totalSuffixes,
-      currentLabel: `.${suffix}`,
-      found: byFid.size,
-    })
-
-    if (scannedSuffixes < totalSuffixes)
-      await delayWithAbort(pageDelayMs, options.signal)
   }
 
-  if (options.includeMagnetSearch) {
-    throwIfAborted(options.signal)
-    let offset = 0
-    let magnetSucceeded = false
+  const webSuffixes = suffixes.filter(s => classifyExtension(s) === 'web')
+  const remainingSuffixes = suffixes.filter(s => classifyExtension(s) !== 'web')
 
-    try {
-      const seenRawFids = new Set<string>()
-      while (true) {
-        throwIfAborted(options.signal)
+  // 1. 网页 / 快捷方式
+  await scanSuffixList(webSuffixes)
 
-        const res = await api.searchFiles(
-          {
-            aid: 1,
-            cid: rootCid,
-            search_value: 'magnet',
-            offset,
-            limit: PAGE_LIMIT,
-            fc: 2,
-            show_dir: 0,
-            format: 'json',
-          },
-          options.signal,
-        )
-
-        const list = Array.isArray(res.data) ? res.data : []
-        const { pageAdded, sawNewRawFid } = collectPageJunkItems(
-          list,
-          seenRawFids,
-          byFid,
-          'textMagnet',
-          '匹配磁力关键词搜索',
-          undefined,
-          options.excludedFids,
-          options.excludedCids,
-        )
-        if (pageAdded.length > 0)
-          options.onBatch?.(pageAdded)
-
-        magnetSucceeded = true
-
-        if (list.length < PAGE_LIMIT || (list.length > 0 && !sawNewRawFid))
-          break
-
-        options.onProgress?.({
-          scannedSuffixes,
-          totalSuffixes,
-          currentLabel: 'magnet 搜索',
-          found: byFid.size,
-        })
-
-        offset += PAGE_LIMIT
-        await delayWithAbort(pageDelayMs, options.signal)
-      }
-    }
-    catch (error) {
-      if (isAbortLikeError(error, options.signal))
-        throw error
-      if (firstError === undefined)
-        firstError = error
-    }
-
-    if (magnetSucceeded)
-      succeededTasks += 1
-
-    scannedSuffixes += 1
-    options.onProgress?.({
-      scannedSuffixes,
-      totalSuffixes,
-      currentLabel: 'magnet 搜索',
-      found: byFid.size,
-    })
-  }
-
+  // 2. 广告图片
   if (options.includeAdImages) {
     for (const keyword of AD_IMAGE_SEARCH_KEYWORDS) {
       throwIfAborted(options.signal)
@@ -905,6 +844,82 @@ export async function scanDriveJunkFiles(options: {
       if (scannedSuffixes < totalSuffixes)
         await delayWithAbort(pageDelayMs, options.signal)
     }
+  }
+
+  // 3. 文本 / 磁力 / 种子 及其他后缀（如安装包/脚本）
+  await scanSuffixList(remainingSuffixes)
+
+  if (options.includeMagnetSearch) {
+    throwIfAborted(options.signal)
+    let offset = 0
+    let magnetSucceeded = false
+
+    try {
+      const seenRawFids = new Set<string>()
+      while (true) {
+        throwIfAborted(options.signal)
+
+        const res = await api.searchFiles(
+          {
+            aid: 1,
+            cid: rootCid,
+            search_value: 'magnet',
+            offset,
+            limit: PAGE_LIMIT,
+            fc: 2,
+            show_dir: 0,
+            format: 'json',
+          },
+          options.signal,
+        )
+
+        const list = Array.isArray(res.data) ? res.data : []
+        const { pageAdded, sawNewRawFid } = collectPageJunkItems(
+          list,
+          seenRawFids,
+          byFid,
+          'textMagnet',
+          '匹配磁力关键词搜索',
+          undefined,
+          options.excludedFids,
+          options.excludedCids,
+        )
+        if (pageAdded.length > 0)
+          options.onBatch?.(pageAdded)
+
+        magnetSucceeded = true
+
+        if (list.length < PAGE_LIMIT || (list.length > 0 && !sawNewRawFid))
+          break
+
+        options.onProgress?.({
+          scannedSuffixes,
+          totalSuffixes,
+          currentLabel: 'magnet 搜索',
+          found: byFid.size,
+        })
+
+        offset += PAGE_LIMIT
+        await delayWithAbort(pageDelayMs, options.signal)
+      }
+    }
+    catch (error) {
+      if (isAbortLikeError(error, options.signal))
+        throw error
+      if (firstError === undefined)
+        firstError = error
+    }
+
+    if (magnetSucceeded)
+      succeededTasks += 1
+
+    scannedSuffixes += 1
+    options.onProgress?.({
+      scannedSuffixes,
+      totalSuffixes,
+      currentLabel: 'magnet 搜索',
+      found: byFid.size,
+    })
   }
 
   if (shouldScanFolders) {

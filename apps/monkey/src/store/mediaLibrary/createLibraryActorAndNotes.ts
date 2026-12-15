@@ -79,8 +79,9 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
   let lastHydratedProfileCount = -1
   let activeAvatarProxyCount = 0
   const avatarProxyWaiters: Array<() => void> = []
-  const MAX_PROXIED_AVATAR_URLS = 200
+  const MAX_PROXIED_AVATAR_URLS = 800
   const proxiedAvatarUrls = new Map<string, string>()
+  const proxiedBlobToOriginal = new Map<string, string>()
   const proxiedAttemptedUrls = new Set<string>()
   const proxyingAvatarUrls = new Set<string>()
 
@@ -495,14 +496,25 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
     },
     failedUrl: string,
   ): Promise<string | null> {
-    const targetUrl = failedUrl.trim()
-    if (!targetUrl || targetUrl.startsWith('blob:') || targetUrl.startsWith('data:'))
+    const rawUrl = failedUrl.trim()
+    if (!rawUrl || rawUrl.startsWith('data:'))
       return null
+
+    let targetUrl = rawUrl
+    if (rawUrl.startsWith('blob:')) {
+      const mapped = proxiedBlobToOriginal.get(rawUrl)
+      if (!mapped)
+        return null
+      proxiedBlobToOriginal.delete(rawUrl)
+      targetUrl = mapped
+    }
 
     const scope = actor.scope ?? 'jav'
     const key = resolveActorStorageKey(actor.name, actor.key, scope)
     const cached = proxiedAvatarUrls.get(targetUrl)
     if (cached) {
+      proxiedAvatarUrls.delete(targetUrl)
+      proxiedAvatarUrls.set(targetUrl, cached)
       if (scope === 'jav') {
         ctx.actorAvatars.value = {
           ...ctx.actorAvatars.value,
@@ -530,6 +542,8 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
         if (oldestEntry) {
           const [oldestKey, oldestUrl] = oldestEntry
           proxiedAvatarUrls.delete(oldestKey)
+          proxiedAttemptedUrls.delete(oldestKey)
+          proxiedBlobToOriginal.set(oldestUrl, oldestKey)
           try {
             URL.revokeObjectURL(oldestUrl)
           }
@@ -538,6 +552,7 @@ export function createLibraryActorAndNotes(ctx: LibraryActorAndNotesContext) {
         }
       }
       proxiedAvatarUrls.set(targetUrl, blobUrl)
+      proxiedBlobToOriginal.set(blobUrl, targetUrl)
       if (scope === 'jav') {
         ctx.actorAvatars.value = {
           ...ctx.actorAvatars.value,

@@ -2,7 +2,7 @@
   <section
     v-if="markers.length > 0"
     data-playlist-marker-section
-    class="flex w-full flex-col gap-3"
+    class="flex w-full flex-col gap-3 [contain:layout_style]"
   >
     <!-- 紧凑标题栏：折叠标题 + 快捷打点/出点 + 只播开关 -->
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -82,10 +82,10 @@
           >
             <!-- 左上角时间/区间角标 -->
             <span
-              class="app-font-time pointer-events-none absolute top-2 left-2 z-10 rounded-md px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums backdrop-blur-sm"
+              class="app-font-time pointer-events-none absolute top-2 left-2 z-10 rounded-md px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums"
               :class="hasMarkerRange(item)
-                ? 'border border-amber-400/45 bg-black/75 text-amber-300'
-                : 'bg-black/65 text-white/95'"
+                ? 'border border-amber-400/45 bg-black/80 text-amber-300'
+                : 'bg-black/70 text-white/95'"
             >
               {{ formatMarkerRange(item.time, item.endTime) }}<span v-if="segmentOnlyMode && !hasMarkerRange(item)" class="ml-0.5 opacity-75">+5m</span>
             </span>
@@ -96,7 +96,7 @@
               variant="ghost"
               size="xs"
               shape="circle"
-              class="absolute top-1.5 right-1.5 z-10 bg-black/55 text-white/85 opacity-80 backdrop-blur-sm transition-opacity group-hover:opacity-100 hover:bg-black/80 hover:text-white"
+              class="absolute top-1.5 right-1.5 z-10 bg-black/70 text-white/85 opacity-80 transition-opacity group-hover:opacity-100 hover:bg-black/85 hover:text-white"
               title="打点操作"
               aria-label="打点操作"
               data-playlist-marker-more

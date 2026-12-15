@@ -46,9 +46,22 @@
       <div :class="[styles.info.title, { [styles.info.titleActive]: props.active }]" :title="item.n">
         {{ item.n }}
       </div>
-      <!-- 大小 -->
-      <div :class="styles.info.size">
-        {{ format.fileSize(Number(item.s)) }}
+      <!-- 大小与详情入口 -->
+      <div class="flex items-center justify-between gap-2">
+        <div :class="styles.info.size">
+          {{ format.fileSize(Number(item.s)) }}
+        </div>
+        <button
+          v-if="props.mediaKey"
+          type="button"
+          data-playlist-item-detail
+          class="text-base-content/55 hover:text-base-content inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] opacity-0 transition-opacity group-hover/item:opacity-100 hover:bg-white/10 focus-visible:opacity-100"
+          title="查看该作品详情页"
+          @click.prevent.stop="emit('openDetail', props.mediaKey)"
+        >
+          <Icon :name="I.TOAST_INFO" class="size-3" />
+          <span>详情</span>
+        </button>
       </div>
     </div>
   </a>
@@ -68,10 +81,12 @@ import { errorFeedback } from '@/utils/errorFeedback'
 const props = defineProps<{
   item: Share.Entity.FilesItem
   active: boolean
+  mediaKey?: string
 }>()
 
 const emit = defineEmits<{
   play: [Share.Entity.FilesItem]
+  openDetail: [mediaKey: string]
 }>()
 
 /** 播放列表视频封面数量 */
@@ -81,7 +96,7 @@ const PLAYLIST_VIDEO_COVER_NUM = 1
 const styles = clsx({
   item: {
     base: [
-      'flex cursor-pointer break-words',
+      'group/item flex cursor-pointer break-words',
     ],
   },
   cover: {
@@ -123,7 +138,7 @@ const styles = clsx({
     ],
   },
   info: {
-    container: 'flex flex-col justify-between gap-1 px-4',
+    container: 'flex min-w-0 flex-1 flex-col justify-between gap-1 px-4',
     title: [
       'text-base-content/90 line-clamp-3 text-sm leading-5 break-all',
       'font-medium',

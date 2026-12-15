@@ -2,7 +2,7 @@
 
 .video-cinema-shell {
   --cinema-px: 1rem;
-  --cinema-player-w: min(calc(100vw - var(--cinema-px)), 1440px, calc(82dvh * 16 / 9));
+  --cinema-player-w: min(100%, 1440px, calc(82dvh * 16 / 9));
   --cinema-player-h: calc(var(--cinema-player-w) * 9 / 16);
   max-width: var(--cinema-player-w);
   transition: max-width 220ms var(--ui-ease-move);
@@ -22,7 +22,7 @@
 
 /* 播放列表打开时外壳加宽一个面板宽度（22rem），播放器画面宽度保持不变 */
 .video-cinema-shell--playlist {
-  max-width: min(calc(100vw - var(--cinema-px)), calc(var(--cinema-player-w) + 22rem));
+  max-width: min(100%, calc(var(--cinema-player-w) + 22rem));
 }
 
 .video-cinema-shell--expanded {
@@ -31,6 +31,7 @@
 
 .video-cinema-card {
   overflow: hidden;
+  isolation: isolate;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 1rem;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
@@ -40,4 +41,11 @@
   border-width: 0;
   border-radius: 0;
   box-shadow: none;
+}
+
+/* 独立视频画面与侧边播放列表合成层，避免下方打点卡片挂载/更新时连带重绘闪烁 */
+[data-app-video-player],
+[data-app-playlist-side] {
+  contain: layout paint;
+  transform: translateZ(0);
 }

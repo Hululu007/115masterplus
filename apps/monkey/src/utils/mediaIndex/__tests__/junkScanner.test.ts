@@ -580,6 +580,41 @@ describe('junkScanner', () => {
       expect(isAdVideo(makeVideo({ name: '★★★命运女神指定-免费18禁手游.mp4', duration: 29, size: 15 * 1024 * 1024 }))).toBe(true)
     })
 
+    it('always marks HARD_JUNK_VIDEO_NAMES as junk regardless of size, duration, star, or whitelist', async () => {
+      const { isHardJunkLibraryEntry } = await import('../adVideoDetect')
+      const hardJunk = makeVideo({
+        fid: 'f-hard-1',
+        cid: 'c-hard-1',
+        name: '台湾uu美少女直播 20年信誉保证服务全球.mp4',
+        duration: 3600,
+        size: 120 * 1024 * 1024,
+        starred: true,
+      })
+      const strictOpts = {
+        maxDurationSec: 10,
+        maxSizeMB: 2,
+        matchMode: 'and' as const,
+        excludeStarred: true,
+        excludedFids: new Set(['f-hard-1']),
+        excludedCids: new Set(['c-hard-1']),
+      }
+      expect(isAdVideo(hardJunk, strictOpts)).toBe(true)
+      const detected = detectAdVideos([hardJunk], strictOpts)
+      expect(detected).toHaveLength(1)
+      expect(detected[0].reason).toBe('命中硬性垃圾黑名单')
+      expect(isHardJunkLibraryEntry({ files: [hardJunk as any] })).toBe(true)
+
+      const spacedNames = [
+        '新 片 首 發 每 天 更 新 同 步 日 韓.mp4',
+        '新片首发每天更新同步日韩.mp4',
+        '有 趣 的 臺 灣 妹 妹 直 播.mp4',
+        '有趣的台湾妹妹直播.mp4',
+      ]
+      for (const name of spacedNames) {
+        expect(isAdVideo(makeVideo({ name, duration: 3600, size: 120 * 1024 * 1024 }), strictOpts)).toBe(true)
+      }
+    })
+
     it('scans ad images by keyword, filters non-ad items, dedupes by fid, and respects whitelist', async () => {
       const searchFiles = vi.fn().mockImplementation(async (params: { search_value?: string }) => {
         if (params.search_value === '★★★') {

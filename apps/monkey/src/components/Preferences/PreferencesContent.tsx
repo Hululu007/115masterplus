@@ -25,6 +25,14 @@ import {
   pruneOrphanScrapeCache,
 } from '@/utils/cacheBackup'
 import {
+  buildCompactLibraryIndexPayload,
+  checkMcpBridgeStatus,
+  DEFAULT_MCP_BRIDGE_PORT,
+  normalizeMcpBridgePort,
+  pushCookieToMcpBridge,
+  pushLibraryIndexToMcpBridge,
+} from '@/utils/mcpBridge'
+import {
   getIndexFoldersByCategory,
   replaceIndexFoldersForCategory,
   useUserSetting,
@@ -182,6 +190,11 @@ const PreferencesContent = defineComponent({
     const indexRootFolders = useUserSetting('indexRootFolders')
     const enableCinemaLibrary = useUserSetting('enableCinemaLibrary')
     const language = useUserSetting('language')
+    const enableMcpBridge = useUserSetting('enableMcpBridge')
+    const mcpBridgePort = useUserSetting('mcpBridgePort')
+    const mcpStatus = shallowRef<'idle' | 'checking' | 'online' | 'offline'>('idle')
+    const mcpStatusDetail = shallowRef<string | null>(null)
+    const mcpSyncing = shallowRef(false)
     const backupBusy = shallowRef(false)
     const exportIncludeCustomMedia = shallowRef(true)
     const exportIncludePosterThumbs = shallowRef(false)
@@ -200,8 +213,56 @@ const PreferencesContent = defineComponent({
       }
     }
 
+    const refreshMcpStatus = async () => {
+      mcpStatus.value = 'checking'
+      const res = await checkMcpBridgeStatus(mcpBridgePort.value)
+      if (res.online) {
+        mcpStatus.value = 'online'
+        const idx = res.libraryIndex
+        mcpStatusDetail.value = idx?.loaded
+          ? `已连接 · 已同步 ${idx.entryCount} 部作品 / ${idx.actorCount} 组演员别名`
+          : '已连接 · 尚未同步影视库刮削索引'
+      }
+      else {
+        mcpStatus.value = 'offline'
+        mcpStatusDetail.value = res.error || '未检测到本地 mcp-115 服务'
+      }
+    }
+
+    const handleSyncMcpNow = async () => {
+      if (mcpSyncing.value)
+        return
+      mcpSyncing.value = true
+      mcpStatusDetail.value = '正在同步 Cookie 与影视库索引...'
+      try {
+        const cookieRes = await pushCookieToMcpBridge(mcpBridgePort.value)
+        if (!cookieRes.ok) {
+          mcpStatus.value = 'offline'
+          mcpStatusDetail.value = `Cookie 同步失败：${cookieRes.error || '请确认已启动本地 mcp-115'}`
+          return
+        }
+        const libStore = useMediaLibraryStore()
+        await libStore.init()
+        const payload = buildCompactLibraryIndexPayload(libStore.entries, libStore.customActorMerges)
+        const idxRes = await pushLibraryIndexToMcpBridge(payload, mcpBridgePort.value)
+        if (idxRes.ok) {
+          mcpStatus.value = 'online'
+          mcpStatusDetail.value = `同步成功：已写入 ${idxRes.summary?.entryCount ?? payload.entries.length} 部作品 / ${idxRes.summary?.actorCount ?? 0} 组演员别名`
+        }
+        else {
+          mcpStatus.value = 'online'
+          mcpStatusDetail.value = `Cookie 已同步，索引同步失败：${idxRes.error || '未知错误'}`
+        }
+      }
+      finally {
+        mcpSyncing.value = false
+      }
+    }
+
     onMounted(() => {
       void refreshCoverStats()
+      if (enableMcpBridge.value)
+        void refreshMcpStatus()
     })
 
     watch(videoCoverCacheVersion, () => {
@@ -843,6 +904,112 @@ const PreferencesContent = defineComponent({
                 {backupStatus.value.text}
               </p>
             )}
+          </Card>
+
+          <Card
+            title="本地 MCP 桥接"
+            hint="连接本机 mcp-115 服务"
+            icon={I.PLAYER_CORE}
+            v-slots={{
+              extra: () => (
+                <a
+                  href="https://amasun.github.io/115master/#/?id=mcp"
+                  target="_blank"
+                  rel="noreferrer"
+                  class="text-primary hover:underline shrink-0 text-[11px] font-medium"
+                >
+                  使用教程
+                </a>
+              ),
+            }}
+          >
+            <div class="flex flex-col gap-3">
+              <SettingToggle
+                icon={I.PLAYLIST}
+                label="启用本地 MCP 桥接"
+                description="开启后自动向本机 mcp-115 同步 115 登录态与影视库刮削索引（演员/曾用名/番号），供 AI 结合原生数据整理网盘（在 U1/U2/影视库设置中均生效）"
+                modelValue={enableMcpBridge.value}
+                onUpdate:modelValue={(value) => {
+                  enableMcpBridge.value = value
+                  if (value)
+                    void refreshMcpStatus()
+                }}
+              />
+
+              <div class="pref-surface-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
+                <div class="flex items-center gap-2">
+                  <span class="text-base-content/80 font-medium">桥接端口</span>
+                  <input
+                    type="number"
+                    min={1024}
+                    max={65535}
+                    class="input input-xs input-bordered bg-base-100/80 w-24 rounded-lg tabular-nums"
+                    value={mcpBridgePort.value}
+                    onChange={(event) => {
+                      const raw = Number((event.target as HTMLInputElement).value)
+                      mcpBridgePort.value = normalizeMcpBridgePort(raw || DEFAULT_MCP_BRIDGE_PORT)
+                    }}
+                  />
+                </div>
+                <span
+                  class={[
+                    'rounded-full px-2 py-0.5 text-[11px] font-medium',
+                    mcpStatus.value === 'online'
+                      ? 'bg-success/15 text-success'
+                      : mcpStatus.value === 'offline'
+                        ? 'bg-error/15 text-error'
+                        : 'bg-base-content/10 text-base-content/70',
+                  ]}
+                >
+                  {mcpStatus.value === 'online'
+                    ? '已连接'
+                    : mcpStatus.value === 'offline'
+                      ? '未启动'
+                      : mcpStatus.value === 'checking'
+                        ? '检测中...'
+                        : '待检测'}
+                </span>
+              </div>
+
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  class="btn btn-xs pref-surface-2-interactive text-base-content flex-1 gap-1.5 rounded-lg border font-medium shadow-none"
+                  disabled={mcpStatus.value === 'checking' || mcpSyncing.value}
+                  onClick={() => void refreshMcpStatus()}
+                >
+                  <Icon name={I.RESTART} size="xs" />
+                  <span>检测连接</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-xs btn-primary flex-1 gap-1.5 rounded-lg font-medium shadow-none"
+                  disabled={mcpSyncing.value}
+                  onClick={() => void handleSyncMcpNow()}
+                >
+                  <Icon name={I.EXPORT} size="xs" />
+                  <span>{mcpSyncing.value ? '同步中...' : '立即同步 Cookie 与索引'}</span>
+                </button>
+              </div>
+
+              <div class="pref-surface-2 text-base-content/70 rounded-lg border px-3 py-2 text-[11px] leading-5">
+                <p class="text-base-content/90 font-medium">3 步快速上手：</p>
+                <p>1. 在本机 AI 客户端（Claude / Cursor / Antigravity / DSH 等）配置 `tools/mcp-115/server.mjs`；</p>
+                <p>2. 打开上方开关并点击「立即同步 Cookie 与索引」（显示已连接即可）；</p>
+                <p>3. 直接对 AI 下达指令（如「查出某演员全部作品并归集到同一目录」），删除操作默认先预览且仅移入回收站。</p>
+              </div>
+
+              {mcpStatusDetail.value && (
+                <p
+                  class={[
+                    'text-[11px] leading-4',
+                    mcpStatus.value === 'offline' ? 'text-error' : 'text-base-content/70',
+                  ]}
+                >
+                  {mcpStatusDetail.value}
+                </p>
+              )}
+            </div>
           </Card>
 
           <Card

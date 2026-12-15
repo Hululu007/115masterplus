@@ -127,6 +127,15 @@
 
 - **可选压后抽样 VMAF 门禁**：压制执行器支持按 `validation.vmaf` 配置抽取 **片头 / 片中 / 片尾各 10 秒**（约耗时 10–15 秒）跑 `libvmaf`，均分 `< 94` 或单段 `< 90` 时自动拒绝替换。
 
+### 4. 完整端到端实测与 115 上传避坑经验（2026-12-15）
+
+- **全片端到端闭环实测**：以 `Karla Kush`（720P H.264 `332.19 MB` / `549.5s`）完整跑通「下载 → `hevc-vt-balanced` 10-bit 压缩 → 3 道质检 → 上传同目录 → 原片移入回收站 → 新片恢复原名 → 全片 VMAF 对比」，成片 `94.64 MB`（**省 71.5%**，实际码率 `1.44 Mbps`），全片 `libvmaf`（`n_subsample=10`，1,318 帧）**Mean `94.08`** / Harmonic Mean `94.05` / P5 `91.64` / P1 `91.06` / ADM2 `0.9808`，99.8% 采样帧 `>= 90`。
+- **`MultipartUpload` 实盘协议踩坑**：`packages/drive115` 的 `MultipartUpload` 在 Node 环境下调用 `ossHostname(info)` 会拼出非法域名 `undefined.https`（原因：115 实盘 `/3.0/getuploadinfo.php` 返回的 `endpoint` 带 `https://` 前缀且无 `bucket` 字段）。
+- **实测可用上传方案**：
+  - `<= 5 GB` 的压缩成片直接走 `drive115.upload.initUpload`（`/3.0/sampleinitupload.php` 返回顶层 `{ host, object, accessid, policy, signature, callback }`）+ Node 22 `fs.openAsBlob` + `FormData` 直传 `oss.host`，OSS 自动回调 115 完成入库，实测一次成功。
+  - 若后续需要支持 `> 5 GB` 单文件的分片续传，须先修复 `ossHostname` 对 `https://` 前缀的剥离以及 `bucket` 字段来源（从 `getToken` 或 `initUpload.host` 提取）。
+- **安全替换顺序**：先以临时后缀（如 `.__hevc_e2e__.mp4`）上传到同 `cid` → `/files` 列表校验新 `fid` 与精确字节数 → 原片仅走 `/rb/delete` 移入回收站 → `/files/batch_rename` 将新文件改回原名 → 二次校验目录。
+
 ---
 
 ## 实测片库画像与 Topaz Video AI 虚胖片策略

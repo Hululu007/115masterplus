@@ -93,3 +93,175 @@ export function buildStarForm(fileIds, starred) {
     star: starred ? '1' : '0',
   }
 }
+
+/**
+ * 归一化演员名（去空格并转小写，用于模糊与别名匹配）
+ */
+export function normalizeActorKey(name) {
+  return String(name ?? '').trim().replace(/\s+/g, '').toLowerCase()
+}
+
+/**
+ * 根据 actorAliases 构建规范名与别名之间的等价集合映射
+ */
+export function buildActorAliasMap(actorAliases = {}) {
+  const aliasGroups = new Map()
+  if (!actorAliases || typeof actorAliases !== 'object')
+    return aliasGroups
+
+  for (const [canonical, aliases] of Object.entries(actorAliases)) {
+    const names = [canonical, ...(Array.isArray(aliases) ? aliases : [])]
+      .map(v => String(v ?? '').trim())
+      .filter(Boolean)
+    const keys = Array.from(new Set(names.map(normalizeActorKey).filter(Boolean)))
+    if (keys.length === 0)
+      continue
+    const groupSet = new Set(keys)
+    for (const k of keys) {
+      const existing = aliasGroups.get(k)
+      if (existing) {
+        for (const ek of existing) groupSet.add(ek)
+      }
+    }
+    for (const k of groupSet)
+      aliasGroups.set(k, groupSet)
+  }
+  return aliasGroups
+}
+
+/**
+ * 按演员名（自动联动曾用名/合并关系 + 模糊匹配）查询已同步的影视库刮削索引
+ */
+export function queryLibraryByActor(index, { actor, limit = 100, minSizeMb = 0, kind = 'all' } = {}) {
+  const rawQuery = String(actor ?? '').trim()
+  const queryKey = normalizeActorKey(rawQuery)
+  if (!queryKey)
+    throw new Error('query_library_by_actor: actor 不能为空')
+
+  const entries = Array.isArray(index?.entries) ? index.entries : []
+  const aliasMap = buildActorAliasMap(index?.actorAliases)
+  const expandedKeys = aliasMap.get(queryKey) ?? new Set([queryKey])
+  const minBytes = Math.max(0, Number(minSizeMb) || 0) * 1024 * 1024
+
+  const matchedActorsSet = new Set()
+  const matchedEntries = []
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object')
+      continue
+    if (kind !== 'all' && entry.kind && entry.kind !== kind)
+      continue
+
+    const entryActors = Array.isArray(entry.actors) ? entry.actors : []
+    let hitActor = false
+    for (const a of entryActors) {
+      const ak = normalizeActorKey(a)
+      if (!ak)
+        continue
+      if (expandedKeys.has(ak) || ak.includes(queryKey) || queryKey.includes(ak)) {
+        matchedActorsSet.add(String(a))
+        hitActor = true
+      }
+    }
+    if (!hitActor)
+      continue
+
+    const files = (Array.isArray(entry.files) ? entry.files : [])
+      .filter(f => (Number(f?.size) || 0) >= minBytes)
+    if (minBytes > 0 && files.length === 0)
+      continue
+
+    matchedEntries.push({
+      mediaKey: entry.mediaKey ?? '',
+      externalId: entry.externalId ?? '',
+      title: entry.title ?? '',
+      kind: entry.kind ?? 'jav',
+      year: entry.year ?? null,
+      actors: entryActors,
+      files,
+    })
+  }
+
+  const maxItems = Math.max(1, Math.min(500, Number(limit) || 100))
+  const sliced = matchedEntries.slice(0, maxItems)
+  let totalFiles = 0
+  let totalSizeBytes = 0
+  for (const item of matchedEntries) {
+    totalFiles += item.files.length
+    for (const f of item.files)
+      totalSizeBytes += Number(f?.size) || 0
+  }
+
+  return {
+    matchedActors: Array.from(matchedActorsSet),
+    totalEntries: matchedEntries.length,
+    returnedEntries: sliced.length,
+    totalFiles,
+    totalSizeBytes,
+    entries: sliced,
+  }
+}
+
+/**
+ * 多关键词交集搜索已同步的影视库刮削索引（支持空格分隔的多词 AND 匹配）
+ */
+export function searchLibraryIndex(
+  index,
+  { keyword = '', genre = '', year, onlyStarred = false, onlyMarked = false, limit = 100 } = {},
+) {
+  const entries = Array.isArray(index?.entries) ? index.entries : []
+  const tokens = String(keyword ?? '')
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+  const genreQuery = String(genre ?? '').trim().toLowerCase()
+  const targetYear = year !== undefined && year !== null && year !== '' ? Number(year) : null
+
+  const matchedEntries = []
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object')
+      continue
+    if (onlyStarred && !entry.starred)
+      continue
+    if (onlyMarked && !entry.marked)
+      continue
+    if (targetYear && Number(entry.year) !== targetYear)
+      continue
+
+    const genres = Array.isArray(entry.genres) ? entry.genres : []
+    if (genreQuery && !genres.some(g => String(g).toLowerCase().includes(genreQuery)))
+      continue
+
+    if (tokens.length > 0) {
+      const files = Array.isArray(entry.files) ? entry.files : []
+      const haystack = [
+        entry.externalId,
+        entry.title,
+        ...(Array.isArray(entry.actors) ? entry.actors : []),
+        ...genres,
+        ...files.map(f => f?.name),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      if (!tokens.every(tok => haystack.includes(tok)))
+        continue
+    }
+
+    matchedEntries.push(entry)
+  }
+
+  const maxItems = Math.max(1, Math.min(500, Number(limit) || 100))
+  const sliced = matchedEntries.slice(0, maxItems)
+  let totalFiles = 0
+  for (const item of matchedEntries)
+    totalFiles += Array.isArray(item.files) ? item.files.length : 0
+
+  return {
+    totalEntries: matchedEntries.length,
+    returnedEntries: sliced.length,
+    totalFiles,
+    entries: sliced,
+  }
+}

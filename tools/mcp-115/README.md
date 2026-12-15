@@ -1,50 +1,82 @@
 # @115master/mcp-115
 
-115 网盘本地 MCP 通道（方案 A）：本地 MCP 服务器直连 115 Web API，让 Agent 查看文件目录。
-
-**安装 Cookie 桥油猴脚本（独立脚本，与 115master 主插件无关）：**
-
-```
-https://github.com/amasun/115master/releases/download/mcp-cookie-bridge-v0.2.0/115-mcp-cookie-bridge.user.js
-```
+115 网盘本地 MCP 服务器：让支持 MCP 的 AI 客户端（Claude Desktop、Cursor、Antigravity、Codex、DSH 等）直接检索、整理 115 网盘文件，并可配合 `115master` 主插件的**刮削索引（演员/曾用名/番号/题材）**实现按作品语义批量管理。
 
 ## 组成
 
 | 文件                    | 作用                                                                                                                         |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `server.mjs`            | MCP 服务器（stdio），提供只读与安全写操作工具；同时监听 `127.0.0.1:26315` 接收 Cookie 与代理任务                             |
-| `cookie-bridge.user.js` | **独立油猴脚本**（与 115master 主插件无任何关系）：读取 115 登录 Cookie 并推送到本地桥；菜单支持手动推送、改端口，带页面提示 |
+| `server.mjs`            | MCP 服务器（`stdio`），提供只读检索、刮削索引查询与安全写操作工具；同时在 `127.0.0.1:26315` 提供本地 HTTP 桥                 |
+| `helpers.mjs`           | 参数校验、安全护栏与刮削索引查询引擎（演员别名扩展、多关键词 AND 搜索）                                                    |
+| `cookie-bridge.user.js` | **独立油猴脚本**（未安装 `115master` 主插件时使用）：读取 115 登录 Cookie 并推送到本地桥，支持浏览器代理                   |
+| `skill/SKILL.md`        | **配套 Agent Skill**：沉淀多机 Cookie、115 实盘 API 避坑、写操作护栏及视频探测/替换闭环（随包分发）                          |
 | `dsh-bundle/`           | DSH 配置 bundle：注册 `@deepseek-ai/dsh-mcp-client`（stdio → server.mjs）                                                    |
 
-## Cookie
+## 快速上手（3 步）
 
-- 存储位置：`%USERPROFILE%\.115-mcp\config.json`（可用环境变量 `MCP_115_CONFIG` 覆盖）
-- 仅保存在本机，绝不外传；Agent 侧工具只读文件列表，不返回 Cookie 内容
-
-## 使用
+### 第 1 步：安装依赖（需 Node.js >= 20）
 
 ```sh
-pnpm install            # 本目录内
-pnpm start              # 手动调试（stdio 模式下一般由 DSH 拉起）
+cd tools/mcp-115
+pnpm install
 ```
 
-1. 将 `dsh-bundle/` 作为本地 bundle 安装到 DSH profile（Plugins > Add plugin）
-2. 浏览器安装 `cookie-bridge.user.js`，登录 115 并打开任意 115 页面
-3. Agent 即可调用 `mcp__drive115__list_files { cid: 0 }` 列根目录
+### 第 2 步：在你的 AI 客户端中配置 MCP
+
+在客户端的 MCP 配置中加入（将路径替换为本机实际绝对路径）：
+
+```json
+{
+  "mcpServers": {
+    "drive115": {
+      "command": "node",
+      "args": ["/你的路径/115master/tools/mcp-115/server.mjs"]
+    }
+  }
+}
+```
+
+- 如使用 **DSH**：可直接将 `dsh-bundle/` 作为本地 bundle 安装到 DSH profile（`Plugins > Add plugin`）。
+- 如需让 AI 掌握 115 实战避坑与安全规范：将 [`./skill/SKILL.md`](./skill/SKILL.md) 复制或软链到目标 Agent 的全局 `skills/mcp-115/` 目录。
+
+### 第 3 步：同步 Cookie 与刮削索引（二选一）
+
+- **方式 A（已安装 `115master` 主插件，推荐）**：
+  1. 在 115 页面（U1 / U2）或影视库打开「**偏好设置**」→ 找到「**本地 MCP 桥接**」卡片；
+  2. 打开「**启用本地 MCP 桥接**」，点击「**立即同步 Cookie 与索引**」；
+  3. 无需安装额外脚本，主插件会自动推送 Cookie、承接代理任务，并把演员合并/曾用名/番号索引同步给本机 `mcp-115`。
+- **方式 B（独立主机 / 未装主插件）**：
+  1. 在目标机器浏览器安装本目录内的 [`./cookie-bridge.user.js`](./cookie-bridge.user.js)（v0.5.0，支持写操作 `POST` 代理）；
+  2. 登录并打开任意 `115.com` 页面，脚本会自动将 Cookie 推送至本机 `~/.115-mcp/config.json`。
+  - *注：旧版发布链接（仅只读 v0.2.0）：`https://github.com/amasun/115master/releases/download/mcp-cookie-bridge-v0.2.0/115-mcp-cookie-bridge.user.js`*
+
+> **多机 Cookie 规范**：Cookie 仅保存在本机 `~/.115-mcp/config.json`（Windows 为 `%USERPROFILE%\.115-mcp\config.json`，可用 `MCP_115_CONFIG` 覆盖）。每台机器请在本机浏览器各自生成，不要跨机直接拷贝。
+
+## 常见使用示例
+
+配好后，可以直接对 AI 下达指令：
+
+- `「检查一下 115 MCP 连接和索引状态」`（调用 `get_cookie_status`）
+- `「列出 115 根目录下的文件夹，找出所有残留的 .html 和 .txt 文件」`（调用 `list_files`）
+- `「从刮削索引里查出某演员的全部作品（含曾用名），新建目录并把它们全部归集过去」`（调用 `query_library_by_actor` → `create_folder` → `move_files`）
+- `「找出所有已打点且属于某题材的作品列表」`（调用 `search_library_index`）
+- `「把筛选出的垃圾文件移入 115 回收站，先预览再确认」`（调用 `trash_files`）
 
 ## 已注册工具
 
-| 工具                | 作用                                          | 安全护栏                                                             |
-| :------------------ | :-------------------------------------------- | :------------------------------------------------------------------- |
-| `list_files`        | 列出目录或全局搜索（`cid`、`search_value`）   | 只读                                                                 |
-| `get_cookie_status` | 检查本地 Cookie 配置与桥端口                  | 不返回 Cookie 明文                                                   |
-| `trash_files`       | 移入 115 回收站（`/rb/delete`）               | **默认 `dry_run: true`**；仅移入回收站，绝不永久删除；禁止根目录 `0` |
-| `move_files`        | 移动文件/目录到 `target_cid`（`/files/move`） | 禁止根目录 `0`、禁止移入自身、支持 `dry_run`                         |
-| `rename_files`      | 批量重命名（`/files/batch_rename`）           | 禁止根目录 `0`、过滤 `/ \\ \0` 非法字符、支持 `dry_run`              |
-| `create_folder`     | 新建目录（`/files/add`）                      | 校验目录名合法性                                                     |
-| `star_files`        | 批量加/取消星标（`/files/star`）              | 禁止根目录 `0`                                                       |
+| 工具                     | 作用                                                | 安全护栏                                                      |
+| :----------------------- | :-------------------------------------------------- | :------------------------------------------------------------ |
+| `get_cookie_status`      | 检查本地 Cookie 配置、桥端口与已同步刮削索引        | 不返回 Cookie 明文                                            |
+| `list_files`             | 列出目录或全局搜索（`cid`、`search_value`）         | 只读                                                          |
+| `query_library_by_actor` | 按演员（含曾用名/合并别名）查询已同步刮削索引       | 只读（需在 115master 设置开启 MCP 桥接并同步索引）            |
+| `search_library_index`   | 多关键词（空格 AND）搜索已同步刮削索引              | 只读（支持题材、年份、星标、打点过滤）                        |
+| `trash_files`            | 移入 115 回收站（`/rb/delete`）                     | **默认 `dry_run: true`**；仅移入回收站，绝不永久删除；禁根目录 `0` |
+| `move_files`             | 移动文件/目录到 `target_cid`（`/files/move`）       | 禁止根目录 `0`、禁止移入自身、支持 `dry_run`                  |
+| `rename_files`           | 批量重命名（`/files/batch_rename`）                 | 禁止根目录 `0`、过滤 `/ \ \0` 非法字符、支持 `dry_run`        |
+| `create_folder`          | 新建目录（`/files/add`）                            | 校验目录名合法性                                              |
+| `star_files`             | 批量加/取消星标（`/files/star`）                    | 禁止根目录 `0`                                                |
 
 ## 安全边界
 
-- 删除仅支持**移入回收站**（`/rb/delete`），无永久删除或清空回收站工具；`trash_files` 默认 `dry_run: true` 预览
-- HTTP 桥仅绑定 `127.0.0.1`，不对外网暴露
+- 删除仅支持**移入回收站**（`/rb/delete`），无永久删除或清空回收站工具；`trash_files` 默认 `dry_run: true` 先预览。
+- 本地 HTTP 桥仅绑定 `127.0.0.1`，不对外网暴露；Cookie 与刮削索引只落盘在本机用户目录（`0600` 权限），绝不通过 MCP 工具返回 Cookie 明文。

@@ -849,9 +849,11 @@ function handleSetAliasAsPrimary(aliasName: string) {
     .map(item => item.trim())
     .filter(item => item && normalizeActorMergeKey(item) !== targetKey)
 
-  store.mergeActors(aliasName, aliasPool)
-  store.selectActor(aliasName)
-  toast.success(`已将「${aliasName}」设为默认名`)
+  const merged = store.mergeActors(aliasName, aliasPool)
+  const nextActorName = merged?.canonical ?? aliasName.trim()
+  if (nextActorName && store.filter.actor !== nextActorName)
+    store.selectActor(nextActorName)
+  toast.success(`已将「${nextActorName || aliasName}」设为默认名`)
 }
 
 function openAliasMenu(event: MouseEvent, item: { name: string, removable: boolean }) {

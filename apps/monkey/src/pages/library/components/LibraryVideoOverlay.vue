@@ -57,6 +57,18 @@
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
             <button
+              v-if="activeMediaKey"
+              type="button"
+              data-overlay-open-detail
+              class="flex h-7 cursor-pointer items-center gap-1 rounded-full bg-white/10 px-2.5 text-xs font-medium text-white/85 transition-colors hover:bg-white/20 hover:text-white"
+              aria-label="查看作品详情页"
+              title="查看作品详情页"
+              @click="openDetail()"
+            >
+              <Icon :name="I.TOAST_INFO" class="text-sm" />
+              <span>详情</span>
+            </button>
+            <button
               type="button"
               class="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-white/75 transition-colors hover:bg-white/20 hover:text-white"
               aria-label="在新标签页使用 MASTER 播放"
@@ -91,6 +103,7 @@
             :markers-only="store.playerOverlayMarkersOnly"
             @close="store.closePlayerOverlay()"
             @select-pick-code="code => store.openPlayerOverlay(code, undefined, { forceOverlay: true })"
+            @open-detail="openDetail"
           />
         </div>
       </div>
@@ -101,6 +114,7 @@
 <script setup lang="ts">
 import { useEventListener } from '@vueuse/core'
 import { computed, defineAsyncComponent, onUnmounted, shallowRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { I, Icon } from '@/icons'
 import { usePreferences } from '@/pages/video/data/usePreferences'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
@@ -110,6 +124,7 @@ import '@/pages/video/styles/cinemaStage.css'
 
 const VideoPage = defineAsyncComponent(() => import('@/pages/video/index.vue'))
 
+const router = useRouter()
 const store = useMediaLibraryStore()
 /** 与视频页共享同一份偏好存储，联动播放列表开合与剧院模式状态 */
 const preferences = usePreferences()
@@ -159,6 +174,15 @@ const overlayMetaSub = computed(() => {
     parts.push(meta.actors.slice(0, 3).map(actor => actor.name).join(' / '))
   return parts.join(' · ')
 })
+
+const activeMediaKey = computed(() => activeEntry.value?.mediaKey || '')
+
+function openDetail(targetMediaKey = activeMediaKey.value) {
+  if (!targetMediaKey)
+    return
+  store.closePlayerOverlay()
+  void router.push({ name: 'library-detail', params: { mediaKey: targetMediaKey } })
+}
 
 function openInNewTab() {
   const pickCode = store.playerOverlayPickCode
@@ -223,8 +247,9 @@ onUnmounted(() => {
 <style scoped>
 .library-video-overlay {
   --overlay-px: 1rem;
-  --overlay-player-w: min(calc(100vw - var(--overlay-px)), 1440px, calc(82dvh * 16 / 9));
+  --overlay-player-w: min(calc(100% - var(--overlay-px)), 1440px, calc(82dvh * 16 / 9));
   --overlay-player-h: calc(var(--overlay-player-w) * 9 / 16);
+  scrollbar-gutter: stable;
   padding-top: max(0.75rem, calc((100dvh - var(--overlay-player-h) - 3.25rem) / 2));
 }
 
@@ -235,6 +260,7 @@ onUnmounted(() => {
 }
 
 .library-video-overlay--expanded {
+  scrollbar-gutter: auto;
   padding: 0;
 }
 </style>

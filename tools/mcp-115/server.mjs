@@ -30,10 +30,13 @@ import {
   buildRenameForm,
   buildStarForm,
   buildTrashForm,
+  queryLibraryByActor,
+  searchLibraryIndex,
 } from './helpers.mjs'
 
 const CONFIG_PATH = process.env.MCP_115_CONFIG
   ?? path.join(os.homedir(), '.115-mcp', 'config.json')
+const LIBRARY_INDEX_PATH = path.join(path.dirname(CONFIG_PATH), 'library-index.json')
 const BRIDGE_PORT = Number(process.env.MCP_115_BRIDGE_PORT ?? 26315)
 const FILES_API = 'https://webapi.115.com/files'
 const WEB_API_ORIGIN = 'https://webapi.115.com'
@@ -228,7 +231,103 @@ server.registerTool(
     return {
       content: [{
         type: 'text',
-        text: JSON.stringify({ configured: ok, configPath: CONFIG_PATH, bridgePort: BRIDGE_PORT }),
+        text: JSON.stringify({
+          configured: ok,
+          configPath: CONFIG_PATH,
+          bridgePort: BRIDGE_PORT,
+          libraryIndex: getLibraryIndexSummary(),
+        }),
+      }],
+    }
+  },
+)
+
+function loadLibraryIndex() {
+  try {
+    return JSON.parse(fs.readFileSync(LIBRARY_INDEX_PATH, 'utf8'))
+  }
+  catch {
+    return null
+  }
+}
+
+function saveLibraryIndex(payload) {
+  fs.mkdirSync(path.dirname(LIBRARY_INDEX_PATH), { recursive: true })
+  fs.writeFileSync(LIBRARY_INDEX_PATH, JSON.stringify(payload), { mode: 0o600 })
+}
+
+function getLibraryIndexSummary() {
+  const index = loadLibraryIndex()
+  if (!index || !Array.isArray(index.entries)) {
+    return { loaded: false, path: LIBRARY_INDEX_PATH, entryCount: 0, actorCount: 0, updatedAt: null }
+  }
+  return {
+    loaded: true,
+    path: LIBRARY_INDEX_PATH,
+    entryCount: index.entries.length,
+    actorCount: index.actorAliases && typeof index.actorAliases === 'object'
+      ? Object.keys(index.actorAliases).length
+      : 0,
+    updatedAt: index.updatedAt ?? null,
+  }
+}
+
+server.registerTool(
+  'query_library_by_actor',
+  {
+    title: 'Query synced 115master scraped library by actor',
+    description: '按演员名（自动匹配曾用名/合并别名与模糊匹配）查询 115master 同步过来的本地刮削索引，返回全部作品的 fid、cid、pickCode 与体积，便于后续移动或整理。',
+    inputSchema: {
+      actor: z.string().min(1).describe('演员姓名或曾用名'),
+      limit: z.number().int().min(1).max(500).default(100).describe('最大返回作品数'),
+      min_size_mb: z.number().min(0).default(0).describe('最小文件体积过滤（MB）'),
+      kind: z.enum(['all', 'jav', 'cinema']).default('all').describe('作品类型过滤'),
+    },
+  },
+  async ({ actor, limit, min_size_mb, kind }) => {
+    const index = loadLibraryIndex()
+    if (!index)
+      throw new Error('尚未同步影视库刮削索引：请在 115master 设置中开启「本地 MCP 桥接」并点击同步。')
+    const result = queryLibraryByActor(index, { actor, limit, minSizeMb: min_size_mb, kind })
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify(result, null, 2),
+      }],
+    }
+  },
+)
+
+server.registerTool(
+  'search_library_index',
+  {
+    title: 'Search synced 115master scraped library index',
+    description: '多关键词（空格分隔 AND 匹配）搜索 115master 同步过来的刮削索引，支持按题材、年份、星标或打点过滤。',
+    inputSchema: {
+      keyword: z.string().default('').describe('空格分隔的多关键词（匹配番号/标题/演员/题材/文件名）'),
+      genre: z.string().default('').describe('题材关键词过滤'),
+      year: z.number().int().optional().describe('年份过滤'),
+      only_starred: z.boolean().default(false).describe('仅看星标作品'),
+      only_marked: z.boolean().default(false).describe('仅看有打点作品'),
+      limit: z.number().int().min(1).max(500).default(100).describe('最大返回作品数'),
+    },
+  },
+  async ({ keyword, genre, year, only_starred, only_marked, limit }) => {
+    const index = loadLibraryIndex()
+    if (!index)
+      throw new Error('尚未同步影视库刮削索引：请在 115master 设置中开启「本地 MCP 桥接」并点击同步。')
+    const result = searchLibraryIndex(index, {
+      keyword,
+      genre,
+      year,
+      onlyStarred: only_starred,
+      onlyMarked: only_marked,
+      limit,
+    })
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify(result, null, 2),
       }],
     }
   },
@@ -438,6 +537,49 @@ function handleBridge(req, res) {
           pending.resolve(parsed)
         }
         sendJson(200, { ok: true })
+      }
+      catch (e) {
+        sendJson(400, { ok: false, error: e.message })
+      }
+    })
+    return
+  }
+
+  if (req.method === 'GET' && req.url.startsWith('/status')) {
+    sendJson(200, {
+      ok: true,
+      bridgePort: BRIDGE_PORT,
+      hasCookie: Boolean(loadCookie()),
+      libraryIndex: getLibraryIndexSummary(),
+    })
+    return
+  }
+
+  if (req.method === 'POST' && req.url.startsWith('/library-index')) {
+    let body = ''
+    req.on('data', (c) => {
+      body += c
+      if (body.length > 32 * 1024 * 1024)
+        req.destroy()
+    })
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(body)
+        if (!parsed || !Array.isArray(parsed.entries)) {
+          sendJson(400, { ok: false, error: 'library-index payload 必须包含 entries 数组' })
+          return
+        }
+        const payload = {
+          version: Number(parsed.version) || 1,
+          updatedAt: Number(parsed.updatedAt) || Date.now(),
+          actorAliases: parsed.actorAliases && typeof parsed.actorAliases === 'object' ? parsed.actorAliases : {},
+          entries: parsed.entries,
+        }
+        saveLibraryIndex(payload)
+        sendJson(200, {
+          ok: true,
+          ...getLibraryIndexSummary(),
+        })
       }
       catch (e) {
         sendJson(400, { ok: false, error: e.message })
