@@ -40,6 +40,7 @@ import {
 } from '@/pages/library/components/wallPagination'
 import { folderPathResolver } from '@/utils/driveFolderPath'
 import { appLogger } from '@/utils/logger'
+import { fetchReplacedMigrationsFromMcpBridge, mcpBridgeLiveState } from '@/utils/mcpBridge'
 import {
   ACTOR_MERGE_GROUPS_STORAGE_KEY,
   addEntriesToMediaPlaylist,
@@ -116,7 +117,15 @@ import {
 } from '@/utils/mediaIndex'
 import { goToPlayer } from '@/utils/route'
 import { Scheduler } from '@/utils/scheduler'
-import { normalizeActorKey } from '@/utils/superSearch'
+import {
+  applyPreservedMtimes,
+  loadPreservedMtimeMap,
+  loadVideoIndexSnapshot,
+  migrateLocalDataForReplacedFiles,
+  normalizeActorKey,
+  parseLedgerMigrationPairs,
+  saveVideoIndexSnapshot,
+} from '@/utils/superSearch'
 import {
   getConfiguredIndexRootCids,
   userSettings,
@@ -1610,6 +1619,78 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       name: created.name,
     }
   }
+
+  async function syncReplacedMigrationsFromMcpBridge(): Promise<void> {
+    if (!userSettings.value.enableMcpBridge)
+      return
+    try {
+      const payload = await fetchReplacedMigrationsFromMcpBridge()
+      if (!payload || payload.migrations.length === 0)
+        return
+
+      const pairs = parseLedgerMigrationPairs(payload)
+      if (pairs.length === 0)
+        return
+
+      const summary = await migrateLocalDataForReplacedFiles(pairs, { existingVideos: videos.value })
+      const preservedMap = loadPreservedMtimeMap()
+      const hasMtimeUpdate = videos.value.some((v) => {
+        const preserved = preservedMap[v.fid]
+        return Boolean(preserved && preserved > 0 && v.mtime !== preserved)
+      })
+      if (!hasMtimeUpdate && summary.preservedMtimeCount === 0 && summary.migratedLocalKeysCount === 0 && summary.migratedCoversCount === 0)
+        return
+
+      videos.value = applyPreservedMtimes(videos.value, preservedMap)
+        .sort((a, b) => b.mtime - a.mtime)
+
+      const snap = await loadVideoIndexSnapshot()
+      if (snap) {
+        await saveVideoIndexSnapshot({
+          ...snap,
+          items: applyPreservedMtimes(snap.items, preservedMap).sort((a, b) => b.mtime - a.mtime),
+        })
+      }
+
+      if (summary.migratedLocalKeysCount > 0 && typeof localStorage !== 'undefined') {
+        try {
+          const rawAv = localStorage.getItem(MANUAL_AV_BINDINGS_STORAGE_KEY)
+          if (rawAv)
+            manualAvBindings.value = sanitizeManualAvBindings(JSON.parse(rawAv))
+          const rawActors = localStorage.getItem(MANUAL_ENTRY_ACTORS_STORAGE_KEY)
+          if (rawActors)
+            manualEntryActorsMap.value = sanitizeManualEntryActorsMap(JSON.parse(rawActors))
+          const rawPl = localStorage.getItem(MEDIA_PLAYLISTS_STORAGE_KEY)
+          if (rawPl)
+            playlists.value = sanitizeMediaPlaylists(JSON.parse(rawPl))
+          const rawCol = localStorage.getItem(MANUAL_COLLECTIONS_STORAGE_KEY)
+          if (rawCol)
+            manualCollections.value = sanitizeManualCollections(JSON.parse(rawCol))
+          const rawWh = localStorage.getItem(WATCH_HISTORY_STORAGE_KEY)
+          if (rawWh)
+            watchHistory.value = sanitizeWatchHistory(JSON.parse(rawWh))
+        }
+        catch {
+          // 忽略本地状态刷新异常
+        }
+      }
+
+      await rebuildEntriesAsync()
+    }
+    catch {
+      // 本地桥接不可达或解析失败时静默跳过
+    }
+  }
+
+  watch(() => mcpBridgeLiveState.value.status, (status) => {
+    if (status === 'online' && initialized.value)
+      void syncReplacedMigrationsFromMcpBridge()
+  })
+
+  watch(initialized, (ready) => {
+    if (ready && userSettings.value.enableMcpBridge)
+      void syncReplacedMigrationsFromMcpBridge()
+  })
 
   return {
     initialized,

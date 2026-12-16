@@ -146,6 +146,35 @@ export async function checkMcpBridgeStatus(port?: number): Promise<McpBridgeStat
   }
 }
 
+export interface ReplacedMigrationsBridgeResponse {
+  count: number
+  migrations: unknown[]
+}
+
+/** 从本机 mcp-115 桥接拉取压缩替换映射（用于无感还原原入库排序时间与本地数据） */
+export async function fetchReplacedMigrationsFromMcpBridge(
+  port?: number,
+): Promise<ReplacedMigrationsBridgeResponse | null> {
+  const targetPort = normalizeMcpBridgePort(port ?? userSettings.value.mcpBridgePort)
+  try {
+    const resp = await gmRequestJson<{
+      ok?: boolean
+      count?: number
+      migrations?: unknown[]
+    }>('GET', `http://127.0.0.1:${targetPort}/replaced-migrations`, undefined, 2500)
+    if (resp.status >= 200 && resp.status < 300 && resp.data?.ok && Array.isArray(resp.data.migrations)) {
+      return {
+        count: Number(resp.data.count) || resp.data.migrations.length,
+        migrations: resp.data.migrations,
+      }
+    }
+    return null
+  }
+  catch {
+    return null
+  }
+}
+
 export type McpCookiePushFailureReason = 'no_gm_cookie' | 'missing_httponly' | 'read_error' | 'bridge_error'
 
 const REQUIRED_115_COOKIE_NAMES = ['UID', 'CID', 'SEID'] as const

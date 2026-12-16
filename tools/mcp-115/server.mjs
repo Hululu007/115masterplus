@@ -37,6 +37,8 @@ import {
 const CONFIG_PATH = process.env.MCP_115_CONFIG
   ?? path.join(os.homedir(), '.115-mcp', 'config.json')
 const LIBRARY_INDEX_PATH = path.join(path.dirname(CONFIG_PATH), 'library-index.json')
+const REPLACED_MIGRATIONS_PATH = process.env.MCP_115_REPLACED_MIGRATIONS_PATH
+  ?? path.join(os.homedir(), 'Library', 'Caches', 'dev-builds', 'video-compressor', 'replaced-migrations.json')
 const BRIDGE_PORT = Number(process.env.MCP_115_BRIDGE_PORT ?? 26315)
 const FILES_API = 'https://webapi.115.com/files'
 const WEB_API_ORIGIN = 'https://webapi.115.com'
@@ -552,6 +554,24 @@ function handleBridge(req, res) {
       hasCookie: Boolean(loadCookie()),
       libraryIndex: getLibraryIndexSummary(),
     })
+    return
+  }
+
+  if (req.method === 'GET' && req.url.startsWith('/replaced-migrations')) {
+    try {
+      if (!fs.existsSync(REPLACED_MIGRATIONS_PATH)) {
+        sendJson(200, { ok: true, count: 0, migrations: [] })
+        return
+      }
+      const parsed = JSON.parse(fs.readFileSync(REPLACED_MIGRATIONS_PATH, 'utf8'))
+      const migrations = Array.isArray(parsed?.migrations)
+        ? parsed.migrations
+        : (Array.isArray(parsed) ? parsed : [])
+      sendJson(200, { ok: true, count: migrations.length, migrations })
+    }
+    catch (e) {
+      sendJson(500, { ok: false, error: e.message })
+    }
     return
   }
 

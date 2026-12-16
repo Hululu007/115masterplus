@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { pushCookieToMcpBridge } from '../mcpBridge'
+import { fetchReplacedMigrationsFromMcpBridge, pushCookieToMcpBridge } from '../mcpBridge'
 
 const mocks = vi.hoisted(() => ({
   cookieList: vi.fn(),
@@ -153,5 +153,41 @@ describe('mcpBridge pushCookieToMcpBridge', () => {
       reason: 'bridge_error',
       error: '无法连接到本地 mcp-115 服务',
     })
+  })
+})
+
+describe('mcpBridge fetchReplacedMigrationsFromMcpBridge', () => {
+  it('returns migrations array on HTTP 200 and null on network error', async () => {
+    mocks.request.mockImplementationOnce((options: {
+      onload?: (resp: { status: number, responseText: string }) => void
+    }) => {
+      options.onload?.({
+        status: 200,
+        responseText: JSON.stringify({
+          ok: true,
+          count: 1,
+          migrations: [{ oldFid: 'old1', newFid: 'new1', utime: 1703351570 }],
+        }),
+      })
+    })
+
+    const res = await fetchReplacedMigrationsFromMcpBridge()
+    expect(res).toEqual({
+      count: 1,
+      migrations: [{ oldFid: 'old1', newFid: 'new1', utime: 1703351570 }],
+    })
+    expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'GET',
+      url: 'http://127.0.0.1:26315/replaced-migrations',
+    }))
+
+    mocks.request.mockImplementationOnce((options: {
+      onerror?: () => void
+    }) => {
+      options.onerror?.()
+    })
+
+    const errRes = await fetchReplacedMigrationsFromMcpBridge()
+    expect(errRes).toBeNull()
   })
 })
