@@ -916,7 +916,7 @@ const PreferencesContent = defineComponent({
                   href="https://amasun.github.io/115master/#/?id=mcp"
                   target="_blank"
                   rel="noreferrer"
-                  class="text-primary hover:underline shrink-0 text-[11px] font-medium"
+                  class="text-primary shrink-0 text-[11px] font-medium hover:underline"
                 >
                   使用教程
                 </a>

@@ -199,6 +199,7 @@ function normalizeVideoItem(item) {
     duration: Number(item.play_long ?? 0) || 0,
     vdi: item.vdi !== undefined && item.vdi !== null ? Number(item.vdi) : undefined,
     sha1: item.sha ? String(item.sha) : undefined,
+    utime: Number(item.te ?? item.tp ?? 0) || 0,
     starred: item.m === '1' || item.m === 1,
     labels: Array.isArray(item.fl) ? item.fl.map(tag => String(tag.name ?? '')).filter(Boolean) : [],
   }
@@ -282,11 +283,86 @@ export async function createDrive115Client(options = {}) {
     }
   }
 
+  /**
+   * 按修改/入库时间倒序分页拉取视频，支持 sinceUtime 增量早停
+   */
+  async function listVideosByTime({ cid = '0', sinceUtime = 0, maxPages = 100, pageSize = 1150, onPage } = {}) {
+    const videos = []
+    let offset = 0
+    let pagesFetched = 0
+    let totalRemoteCount = 0
+    let stoppedEarly = false
+
+    for (let page = 0; page < maxPages; page += 1) {
+      const res = await drive115.file.getFilesWithFallback({
+        aid: 1,
+        cid: String(cid),
+        offset,
+        limit: pageSize,
+        show_dir: 0,
+        nf: '',
+        qid: 0,
+        type: 4,
+        source: '',
+        format: 'json',
+        is_q: '',
+        is_share: '',
+        r_all: 1,
+        o: 'user_ptime',
+        asc: 0,
+        cur: 0,
+        custom_order: 1,
+        natsort: 1,
+      })
+
+      pagesFetched += 1
+      totalRemoteCount = Number(res?.count ?? totalRemoteCount)
+      const rows = Array.isArray(res?.data) ? res.data : []
+      const pageVideos = rows
+        .filter(item => item && item.fc === 1)
+        .map(normalizeVideoItem)
+
+      if (sinceUtime > 0) {
+        for (const v of pageVideos) {
+          if (v.utime > 0 && v.utime <= sinceUtime) {
+            stoppedEarly = true
+            break
+          }
+          videos.push(v)
+        }
+      }
+      else {
+        videos.push(...pageVideos)
+      }
+
+      if (onPage) {
+        onPage({
+          page: page + 1,
+          fetched: videos.length,
+          total: totalRemoteCount,
+          stoppedEarly,
+        })
+      }
+
+      if (stoppedEarly || rows.length < pageSize || offset + rows.length >= totalRemoteCount)
+        break
+      offset += rows.length
+    }
+
+    return {
+      videos,
+      pagesFetched,
+      totalRemoteCount,
+      stoppedEarly,
+    }
+  }
+
   return {
     drive115,
     cookie,
     userAgent,
     listVideos,
+    listVideosByTime,
     getDirectDownloadUrl,
   }
 }

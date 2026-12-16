@@ -59,7 +59,7 @@
           @click="activeFolderCid = null"
         >
           <span>全部目录</span>
-          <span class="text-[11px] opacity-75 tabular-nums">{{ entries.length }}</span>
+          <span class="text-[11px] tabular-nums opacity-75">{{ entries.length }}</span>
         </button>
 
         <button
@@ -74,7 +74,7 @@
             dragOverTargetCid === dir.cid
               ? 'border-primary bg-primary/20 text-primary ring-primary/35 scale-[1.03] ring-2'
               : draggingMediaKeys.length > 0
-                ? 'border-primary/40 border-dashed bg-white/[0.05] text-[#F4F4F5] hover:border-primary/70'
+                ? 'border-primary/40 hover:border-primary/70 border-dashed bg-white/[0.05] text-[#F4F4F5]'
                 : activeFolderCid === dir.cid
                   ? 'border-primary/50 bg-primary/15 text-primary font-medium'
                   : 'border-white/10 bg-white/[0.04] text-[#D4D4D8] hover:border-white/20 hover:bg-white/[0.08]',
@@ -86,7 +86,7 @@
         >
           <Icon :name="I.FOLDER_OPEN" class="shrink-0 text-xs opacity-80" />
           <span class="min-w-0 truncate">{{ folderPaths.getLabel(dir.cid) }}</span>
-          <span class="shrink-0 rounded-full bg-black/30 px-1.5 py-0.2 text-[10px] tabular-nums opacity-85">
+          <span class="py-0.2 shrink-0 rounded-full bg-black/30 px-1.5 text-[10px] tabular-nums opacity-85">
             {{ dir.count }}
           </span>
         </button>

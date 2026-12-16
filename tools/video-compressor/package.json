@@ -9,6 +9,7 @@
   },
   "scripts": {
     "probe": "node src/cli.mjs",
+    "ledger": "node src/ledgerCli.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

@@ -24,6 +24,16 @@ export type { SyncVideoIndexOptions } from './driveVideoIndexer'
 export { loadAllCachedJavInfo } from './javCacheReader'
 export { prepareSuperSearchIndex, resolveVideoIdentity, searchIndexedVideos } from './matcher'
 export type { PlatformFilter, PreparedSuperSearchEntry, PreparedSuperSearchIndex, SearchIndexedVideosOptions } from './matcher'
+export {
+  applyPreservedMtimes,
+  detectInPlaceReplacements,
+  loadPreservedMtimeMap,
+  migrateLocalDataForReplacedFiles,
+  parseLedgerMigrationPairs,
+  PRESERVED_MTIME_STORAGE_KEY,
+  savePreservedMtimeMap,
+} from './replacedFileMigration'
+export type { MigrationSummary, ReplacedFilePair } from './replacedFileMigration'
 export type {
   ActorFetchProgress,
   ActorReverseMatch,

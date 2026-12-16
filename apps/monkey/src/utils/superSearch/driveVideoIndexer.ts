@@ -6,6 +6,12 @@ import { folderPathResolver } from '@/utils/driveFolderPath'
 import { appLogger } from '@/utils/logger'
 import { parseMediaIdentity } from '@/utils/mediaIdentity'
 import { buildRootScanPlan } from '@/utils/userSettings'
+import {
+  applyPreservedMtimes,
+  detectInPlaceReplacements,
+  loadPreservedMtimeMap,
+  migrateLocalDataForReplacedFiles,
+} from './replacedFileMigration'
 import { loadVideoIndexSnapshot, saveVideoIndexSnapshot } from './videoIndexStore'
 
 const logger = appLogger.sub('DriveVideoIndexer')
@@ -231,6 +237,7 @@ export async function syncDriveVideoIndex(
   const byFid = new Map<string, IndexedVideo>()
   const fidPriority = new Map<string, number>()
   const existingFids = new Set<string>()
+  const fetchedFids = new Set<string>()
   if (mode === 'incremental' && existing) {
     for (const item of existing.items) {
       byFid.set(item.fid, item)
@@ -288,6 +295,7 @@ export async function syncDriveVideoIndex(
           byFid.set(record.fid, record)
           fidPriority.set(record.fid, target.priority)
         }
+        fetchedFids.add(record.fid)
         lastValidRecord = record
         fetched += 1
       }
@@ -321,7 +329,23 @@ export async function syncDriveVideoIndex(
   }
 
   const now = Date.now()
-  const items = Array.from(byFid.values()).sort((a, b) => b.mtime - a.mtime)
+  const rawItems = Array.from(byFid.values())
+  const replacements = detectInPlaceReplacements(existing?.items ?? [], rawItems, {
+    mode,
+    fetchedFids,
+  })
+  if (replacements.length > 0) {
+    if (mode === 'incremental') {
+      for (const rep of replacements)
+        byFid.delete(rep.oldFid)
+    }
+    await migrateLocalDataForReplacedFiles(replacements, { existingVideos: existing?.items })
+    logger.info('检测到压缩替换文件并已自动迁移本地数据', { count: replacements.length })
+  }
+
+  const preservedMap = loadPreservedMtimeMap()
+  const items = applyPreservedMtimes(Array.from(byFid.values()), preservedMap)
+    .sort((a, b) => b.mtime - a.mtime)
   const snapshot: VideoIndexSnapshot = {
     schemaVersion: 1,
     rootCids,

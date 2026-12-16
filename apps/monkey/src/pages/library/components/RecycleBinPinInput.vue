@@ -6,7 +6,7 @@
     <div
       v-for="index in props.length"
       :key="index"
-      class="flex h-11 select-none items-center justify-center rounded-xl border transition-all"
+      class="flex h-11 items-center justify-center rounded-xl border transition-all select-none"
       :class="[
         isFocused && index - 1 === model.length
           ? 'border-primary bg-base-100 ring-primary/25 ring-2'
