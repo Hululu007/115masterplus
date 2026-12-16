@@ -46,9 +46,9 @@ describe('ledger - 全盘增量账本', () => {
     assert.equal(ledger.lastSeenUtime, 1700000100)
     assert.equal(ledger.totalRemoteVideos, 2)
     assert.equal(ledger.entries['101'].status, 'pending')
-    // 4090 1080p tierOverrides = 4.2M (+0.25M audio = 4.45M): 4.45e6 * 2400 / 8 = 1,335,000,000
-    assert.equal(ledger.entries['101'].estTargetBytes, 1_335_000_000)
-    assert.equal(ledger.entries['101'].estSavedBytes, 2_665_000_000)
+    // 4090 1080p tierOverrides (CQ 26) = 3.4M (+0.25M audio = 3.65M): 3.65e6 * 2400 / 8 = 1,095,000,000
+    assert.equal(ledger.entries['101'].estTargetBytes, 1_095_000_000)
+    assert.equal(ledger.entries['101'].estSavedBytes, 2_905_000_000)
     assert.equal(ledger.entries['102'].status, 'skipped')
   })
 
@@ -150,10 +150,25 @@ describe('ledger - 全盘增量账本', () => {
       height: 2160,
     })
     assert.equal(nv4kCompact.presetName, 'hevc-nvenc-compact')
-    assert.equal(nv4kCompact.targetVideoMbps, 2.7)
+    assert.equal(nv4kCompact.rateControlMode, 'capped-cq')
+    assert.equal(nv4kCompact.cq, 30)
+    assert.equal(nv4kCompact.targetVideoMbps, 2.0)
+    assert.equal(nv4kCompact.maxrateMbps, 3.8)
     assert.equal(nv4kCompact.scaleFilter, 'scale=-2:1080')
     assert.equal(nv4kCompact.audioCopyMaxBitrateKbps, 128)
     assert.equal(nv4kCompact.audioFallbackBitrate, '128k')
+
+    const nv1080Balanced = resolveEncodingPlan(presets, {
+      profile: 'balanced',
+      platform: 'nvidia-nvenc',
+      tierKey: 'fhd1080p',
+      height: 1080,
+    })
+    assert.equal(nv1080Balanced.presetName, 'hevc-nvenc-balanced')
+    assert.equal(nv1080Balanced.rateControlMode, 'capped-cq')
+    assert.equal(nv1080Balanced.cq, 26)
+    assert.equal(nv1080Balanced.targetVideoMbps, 3.4)
+    assert.equal(nv1080Balanced.maxrateMbps, 6.3)
 
     const mac1080Balanced = resolveEncodingPlan(presets, {
       profile: 'balanced',
@@ -162,6 +177,8 @@ describe('ledger - 全盘增量账本', () => {
       height: 1080,
     })
     assert.equal(mac1080Balanced.presetName, 'hevc-vt-balanced')
+    assert.equal(mac1080Balanced.rateControlMode, 'constrained-vbr')
+    assert.equal(mac1080Balanced.cq, null)
     assert.equal(mac1080Balanced.targetVideoMbps, 4.5)
     assert.equal(mac1080Balanced.scaleFilter, null)
     assert.equal(mac1080Balanced.audioCopyMaxBitrateKbps, 256)

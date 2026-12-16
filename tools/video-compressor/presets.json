@@ -6,7 +6,7 @@
   "tempDir": "~/Library/Caches/dev-builds/video-compressor",
   "profiles": {
     "balanced": {
-      "label": "一级：常规均衡（VMAF 94-97，肉眼无损）",
+      "label": "一级：常规均衡（4090 封顶 CQ 26，VMAF 95-97，肉眼无损）",
       "defaultNvencPreset": "hevc-nvenc-balanced",
       "defaultVtPreset": "hevc-vt-balanced",
       "maxOutputHeight": null,
@@ -14,7 +14,7 @@
       "audioFallbackBitrate": "192k"
     },
     "compact": {
-      "label": "二级：高压缩轻存档（VMAF ~90，4K 自动降 1080P）",
+      "label": "二级：高压缩轻存档（4090 封顶 CQ 30，VMAF 91-94，4K 自动降 1080P）",
       "defaultNvencPreset": "hevc-nvenc-compact",
       "defaultVtPreset": "hevc-vt-compact",
       "maxOutputHeight": 1080,
@@ -118,35 +118,41 @@
   },
   "presets": {
     "hevc-nvenc-balanced": {
-      "label": "RTX 4090 HEVC 10-bit 统一标准均衡（推荐，码率按分辨率注入）",
+      "label": "RTX 4090 HEVC 10-bit 统一标准均衡（推荐，封顶 CQ 26 恒定质量模式）",
       "platform": "nvidia-nvenc",
       "concurrency": 2,
       "container": "mp4",
+      "rateControlMode": "capped-cq",
+      "cq": 26,
       "useTierBitrate": true,
       "tierOverrides": {
         "sd": {
-          "targetVideoMbps": 1.3,
+          "cq": 26,
+          "targetVideoMbps": 1.0,
           "maxrateMbps": 2.0,
           "bufsizeMbps": 2.6,
-          "estimatedGbPerHour": 0.6
+          "estimatedGbPerHour": 0.50
         },
         "hd720p": {
-          "targetVideoMbps": 2.2,
+          "cq": 26,
+          "targetVideoMbps": 1.8,
           "maxrateMbps": 3.3,
           "bufsizeMbps": 4.4,
-          "estimatedGbPerHour": 1.0
+          "estimatedGbPerHour": 0.85
         },
         "fhd1080p": {
-          "targetVideoMbps": 4.2,
+          "cq": 26,
+          "targetVideoMbps": 3.4,
           "maxrateMbps": 6.3,
           "bufsizeMbps": 8.4,
-          "estimatedGbPerHour": 1.9
+          "estimatedGbPerHour": 1.60
         },
         "uhd4k": {
-          "targetVideoMbps": 9.0,
+          "cq": 26,
+          "targetVideoMbps": 7.2,
           "maxrateMbps": 13.5,
           "bufsizeMbps": 18.0,
-          "estimatedGbPerHour": 4.0
+          "estimatedGbPerHour": 3.25
         }
       },
       "inputArgs": [
@@ -243,38 +249,44 @@
       "muxArgs": ["-movflags", "+faststart"]
     },
     "hevc-nvenc-compact": {
-      "label": "RTX 4090 HEVC 10-bit 二级高压缩轻存档（4K 降 1080P，码率按分辨率注入）",
+      "label": "RTX 4090 HEVC 10-bit 二级高压缩轻存档（4K 降 1080P，封顶 CQ 30 恒定质量模式）",
       "platform": "nvidia-nvenc",
       "concurrency": 2,
       "container": "mp4",
+      "rateControlMode": "capped-cq",
+      "cq": 30,
       "useTierBitrate": true,
       "maxOutputHeight": 1080,
       "audioCopyMaxBitrateKbps": 128,
       "tierOverrides": {
         "sd": {
-          "targetVideoMbps": 0.9,
-          "maxrateMbps": 1.4,
+          "cq": 30,
+          "targetVideoMbps": 0.65,
+          "maxrateMbps": 1.3,
           "bufsizeMbps": 1.8,
-          "estimatedGbPerHour": 0.42
+          "estimatedGbPerHour": 0.32
         },
         "hd720p": {
-          "targetVideoMbps": 1.4,
-          "maxrateMbps": 2.1,
+          "cq": 30,
+          "targetVideoMbps": 1.0,
+          "maxrateMbps": 2.0,
           "bufsizeMbps": 2.8,
-          "estimatedGbPerHour": 0.65
+          "estimatedGbPerHour": 0.50
         },
         "fhd1080p": {
-          "targetVideoMbps": 2.5,
-          "maxrateMbps": 3.8,
+          "cq": 30,
+          "targetVideoMbps": 1.8,
+          "maxrateMbps": 3.5,
           "bufsizeMbps": 5.0,
-          "estimatedGbPerHour": 1.15
+          "estimatedGbPerHour": 0.85
         },
         "uhd4k": {
-          "targetVideoMbps": 2.7,
-          "maxrateMbps": 4.1,
+          "cq": 30,
+          "targetVideoMbps": 2.0,
+          "maxrateMbps": 3.8,
           "bufsizeMbps": 5.4,
           "maxOutputHeight": 1080,
-          "estimatedGbPerHour": 1.25
+          "estimatedGbPerHour": 0.95
         }
       },
       "inputArgs": [

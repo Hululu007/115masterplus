@@ -64,6 +64,40 @@ export function buildNvencScaleArgs({ targetHeight = null, useGpuScale = true, f
 }
 
 /**
+ * 根据码控模式生成 ffmpeg 码率控制参数（constrained-vbr 或 capped-cq）
+ * @param {{ rateControlMode?: string, cq?: number | null, targetVideoMbps?: number, maxrateMbps?: number, bufsizeMbps?: number }} params
+ */
+export function buildRateControlArgs({
+  rateControlMode = 'constrained-vbr',
+  cq = null,
+  targetVideoMbps,
+  maxrateMbps,
+  bufsizeMbps,
+} = {}) {
+  if (rateControlMode === 'capped-cq' && cq != null && Number.isFinite(Number(cq))) {
+    return [
+      '-cq',
+      String(Number(cq)),
+      '-b:v',
+      '0',
+      '-maxrate',
+      `${maxrateMbps}M`,
+      '-bufsize',
+      `${bufsizeMbps}M`,
+    ]
+  }
+
+  return [
+    '-b:v',
+    `${targetVideoMbps}M`,
+    '-maxrate',
+    `${maxrateMbps}M`,
+    '-bufsize',
+    `${bufsizeMbps}M`,
+  ]
+}
+
+/**
  * 构建 115 OSS multipart 表单上传的 curl 参数数组
  * @param {{ oss: { host: string, object: string, policy: string, accessid: string, callback: string, signature: string }, filePath: string, uploadFileName: string, connectTimeoutSec?: number, lowSpeedLimit?: number, lowSpeedTime?: number }} params
  */

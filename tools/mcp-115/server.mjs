@@ -475,10 +475,26 @@ server.registerTool(
   },
 )
 
+const BRIDGE_CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Private-Network': 'true',
+}
+
 /** Cookie 桥：油猴脚本 POST /cookie 推送登录态（DSH 探针进程会并发抢端口，失败则用新实例重试） */
 function handleBridge(req, res) {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, BRIDGE_CORS_HEADERS).end()
+    return
+  }
+
+  if (!req.url?.startsWith('/task')) {
+    console.error(`[mcp-115] bridge ${req.method} ${req.url}`)
+  }
+
   const sendJson = (code, obj) => {
-    res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(obj))
+    res.writeHead(code, { 'content-type': 'application/json', ...BRIDGE_CORS_HEADERS }).end(JSON.stringify(obj))
   }
 
   // 油猴脚本领取代理任务（长轮询：无任务时挂起，直到有任务或超时）
@@ -609,7 +625,7 @@ function handleBridge(req, res) {
   }
 
   if (req.method !== 'POST' || !req.url.startsWith('/cookie')) {
-    res.writeHead(404).end()
+    res.writeHead(404, BRIDGE_CORS_HEADERS).end()
     return
   }
   let body = ''
@@ -661,6 +677,12 @@ listenBridge()
 
 process.on('exit', () => bridge?.close())
 
-server.connect(new StdioServerTransport()).then(() => {
-  console.error('[mcp-115] MCP server started on stdio')
-})
+const BRIDGE_ONLY = process.argv.includes('--bridge-only') || process.env.MCP_115_BRIDGE_ONLY === '1'
+if (BRIDGE_ONLY) {
+  console.error('[mcp-115] running in bridge-only daemon mode')
+}
+else {
+  server.connect(new StdioServerTransport()).then(() => {
+    console.error('[mcp-115] MCP server started on stdio')
+  })
+}

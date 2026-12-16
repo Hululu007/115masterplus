@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchReplacedMigrationsFromMcpBridge, pushCookieToMcpBridge } from '../mcpBridge'
+import {
+  buildMcpProtocolLaunchUrl,
+  fetchReplacedMigrationsFromMcpBridge,
+  pushCookieToMcpBridge,
+} from '../mcpBridge'
 
 const mocks = vi.hoisted(() => ({
   cookieList: vi.fn(),
@@ -189,5 +193,13 @@ describe('mcpBridge fetchReplacedMigrationsFromMcpBridge', () => {
 
     const errRes = await fetchReplacedMigrationsFromMcpBridge()
     expect(errRes).toBeNull()
+  })
+})
+
+describe('mcpBridge buildMcpProtocolLaunchUrl', () => {
+  it('builds mcp115://start URL with normalized port', () => {
+    expect(buildMcpProtocolLaunchUrl()).toBe('mcp115://start?port=26315')
+    expect(buildMcpProtocolLaunchUrl(27001)).toBe('mcp115://start?port=27001')
+    expect(buildMcpProtocolLaunchUrl(80)).toBe('mcp115://start?port=26315')
   })
 })

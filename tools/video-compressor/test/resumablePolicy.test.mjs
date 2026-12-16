@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   buildCurlOssUploadArgs,
   buildNvencScaleArgs,
+  buildRateControlArgs,
   decideCleanupAction,
   decideDownloadAction,
 } from '../src/resumablePolicy.mjs'
@@ -112,5 +113,29 @@ describe('resumablePolicy - 断点续传与按成功清理策略', () => {
     assert.ok(args.includes('signature=sig-val'))
     assert.ok(args.includes('file=@"F:\\work\\video-compressor\\sdsi040\\comp.mp4";filename="SDSI-040.__hevc_1080p_L1__.mp4";type=video/mp4'))
     assert.equal(args[args.length - 1], 'https://oss-cn-shenzhen.aliyuncs.com')
+  })
+
+  it('buildRateControlArgs 支持封顶 CQ 模式与受限 VBR 模式', () => {
+    assert.deepEqual(
+      buildRateControlArgs({
+        rateControlMode: 'capped-cq',
+        cq: 29,
+        targetVideoMbps: 1.9,
+        maxrateMbps: 3.5,
+        bufsizeMbps: 5,
+      }),
+      ['-cq', '29', '-b:v', '0', '-maxrate', '3.5M', '-bufsize', '5M'],
+    )
+
+    assert.deepEqual(
+      buildRateControlArgs({
+        rateControlMode: 'constrained-vbr',
+        cq: null,
+        targetVideoMbps: 4.2,
+        maxrateMbps: 6.3,
+        bufsizeMbps: 8.4,
+      }),
+      ['-b:v', '4.2M', '-maxrate', '6.3M', '-bufsize', '8.4M'],
+    )
   })
 })

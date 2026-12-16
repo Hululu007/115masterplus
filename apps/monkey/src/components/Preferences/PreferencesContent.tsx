@@ -28,6 +28,7 @@ import {
   buildCompactLibraryIndexPayload,
   checkMcpBridgeStatus,
   DEFAULT_MCP_BRIDGE_PORT,
+  launchLocalMcpBridge,
   normalizeMcpBridgePort,
   pushCookieToMcpBridge,
   pushLibraryIndexToMcpBridge,
@@ -195,6 +196,7 @@ const PreferencesContent = defineComponent({
     const mcpStatus = shallowRef<'idle' | 'checking' | 'online' | 'offline'>('idle')
     const mcpStatusDetail = shallowRef<string | null>(null)
     const mcpSyncing = shallowRef(false)
+    const mcpLaunching = shallowRef(false)
     const backupBusy = shallowRef(false)
     const exportIncludeCustomMedia = shallowRef(true)
     const exportIncludePosterThumbs = shallowRef(false)
@@ -266,6 +268,30 @@ const PreferencesContent = defineComponent({
       }
       finally {
         mcpSyncing.value = false
+      }
+    }
+
+    const handleLaunchMcpBridge = async () => {
+      if (mcpLaunching.value)
+        return
+      mcpLaunching.value = true
+      mcpStatus.value = 'checking'
+      mcpStatusDetail.value = '正在唤起本地 mcp-115 服务（若浏览器弹窗请点击允许）...'
+      try {
+        launchLocalMcpBridge(mcpBridgePort.value)
+        for (let attempt = 0; attempt < 6; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 1200))
+          const res = await checkMcpBridgeStatus(mcpBridgePort.value)
+          if (res.online) {
+            await refreshMcpStatus()
+            return
+          }
+        }
+        mcpStatus.value = 'offline'
+        mcpStatusDetail.value = '未检测到服务启动：如首次使用，请先在本机运行一次 tools/mcp-115/install-protocol-macos.command（或 Windows install-protocol-windows.cmd）注册 mcp115:// 协议。'
+      }
+      finally {
+        mcpLaunching.value = false
       }
     }
 
@@ -981,20 +1007,31 @@ const PreferencesContent = defineComponent({
                 </span>
               </div>
 
-              <div class="flex gap-2">
+              <div class="flex flex-wrap gap-2">
                 <button
                   type="button"
                   class="btn btn-xs pref-surface-2-interactive text-base-content flex-1 gap-1.5 rounded-lg border font-medium shadow-none"
-                  disabled={mcpStatus.value === 'checking' || mcpSyncing.value}
+                  disabled={mcpStatus.value === 'checking' || mcpSyncing.value || mcpLaunching.value}
                   onClick={() => void refreshMcpStatus()}
                 >
                   <Icon name={I.RESTART} size="xs" />
                   <span>检测连接</span>
                 </button>
+                {mcpStatus.value !== 'online' && (
+                  <button
+                    type="button"
+                    class="btn btn-xs btn-secondary flex-1 gap-1.5 rounded-lg font-medium shadow-none"
+                    disabled={mcpLaunching.value || mcpSyncing.value}
+                    onClick={() => void handleLaunchMcpBridge()}
+                  >
+                    <Icon name={I.PLAYER_CORE} size="xs" />
+                    <span>{mcpLaunching.value ? '唤起中...' : '一键拉起本地 MCP'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   class="btn btn-xs btn-primary flex-1 gap-1.5 rounded-lg font-medium shadow-none"
-                  disabled={mcpSyncing.value}
+                  disabled={mcpSyncing.value || mcpLaunching.value}
                   onClick={() => void handleSyncMcpNow()}
                 >
                   <Icon name={I.EXPORT} size="xs" />
@@ -1004,8 +1041,8 @@ const PreferencesContent = defineComponent({
 
               <div class="pref-surface-2 text-base-content/70 rounded-lg border px-3 py-2 text-[11px] leading-5">
                 <p class="text-base-content/90 font-medium">3 步快速上手：</p>
-                <p>1. 在本机 AI 客户端（Claude / Cursor / Antigravity / DSH 等）配置 `tools/mcp-115/server.mjs`；</p>
-                <p>2. 打开上方开关并点击「立即同步 Cookie 与索引」（显示已连接即可）；</p>
+                <p>1. 首次使用在本机运行一次 `tools/mcp-115/install-protocol-*` 注册 `mcp115://` 协议（或在 AI 客户端配置 `server.mjs`）；</p>
+                <p>2. 打开上方开关，未启动时可直接点「一键拉起本地 MCP」，再点「立即同步 Cookie 与索引」；</p>
                 <p>3. 直接对 AI 下达指令（如「查出某演员全部作品并归集到同一目录」），删除操作默认先预览且仅移入回收站。</p>
               </div>
 

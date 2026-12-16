@@ -71,6 +71,23 @@ export function normalizeMcpBridgePort(port?: number): number {
   return DEFAULT_MCP_BRIDGE_PORT
 }
 
+/** 生成用于网页一键唤起本地 mcp-115 的自定义协议 URL */
+export function buildMcpProtocolLaunchUrl(port?: number): string {
+  return `mcp115://start?port=${normalizeMcpBridgePort(port)}`
+}
+
+/** 触发浏览器打开 mcp115://start 协议以拉起本机 mcp-115 桥接服务 */
+export function launchLocalMcpBridge(port?: number): string {
+  const url = buildMcpProtocolLaunchUrl(port)
+  const link = document.createElement('a')
+  link.href = url
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  return url
+}
+
 function gmRequestJson<T = Record<string, unknown>>(
   method: 'GET' | 'POST',
   url: string,
@@ -95,7 +112,12 @@ function gmRequestJson<T = Record<string, unknown>>(
         }
         resolve({ status: resp.status, data, text })
       },
-      onerror: () => reject(new Error('无法连接到本地 mcp-115 服务')),
+      onerror: (err) => {
+        const detail = err && typeof err === 'object' && 'error' in err && err.error
+          ? ` (${String(err.error)})`
+          : ''
+        reject(new Error(`无法连接到本地 mcp-115 服务${detail}`))
+      },
       ontimeout: () => reject(new Error('连接本地 mcp-115 超时')),
     })
   })

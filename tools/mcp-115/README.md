@@ -80,3 +80,12 @@ pnpm install
 
 - 删除仅支持**移入回收站**（`/rb/delete`），无永久删除或清空回收站工具；`trash_files` 默认 `dry_run: true` 先预览。
 - 本地 HTTP 桥仅绑定 `127.0.0.1`，不对外网暴露；Cookie 与刮削索引只落盘在本机用户目录（`0600` 权限），绝不通过 MCP 工具返回 Cookie 明文。
+
+## 一键注册 `mcp115://` 网页唤起协议（可选）
+
+如果希望在 115master 设置页直接点击「一键拉起本地 MCP」从浏览器拉起本机桥接服务（无需每次手动打开终端）：
+
+- **macOS**：双击或运行 `tools/mcp-115/install-protocol-macos.command`（会在 `~/Applications/MCP115Launcher.app` 注册 `mcp115://`）。
+- **Windows**：双击 `tools/mcp-115/install-protocol-windows.cmd`（无需管理员权限，写入当前用户 `HKCU\Software\Classes\mcp115`）。
+
+独立后台启动命令：`node tools/mcp-115/server.mjs --bridge-only`

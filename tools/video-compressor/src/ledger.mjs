@@ -123,10 +123,14 @@ export function resolveEncodingPlan(
   const maxOutputHeight = tier.maxOutputHeight ?? presetCfg.maxOutputHeight ?? profileCfg.maxOutputHeight ?? null
   const needsDownscale = maxOutputHeight === 1080 && (height > 1080 || (height === 0 && tierKey === 'uhd4k'))
 
+  const rawCq = tier.cq ?? presetCfg.cq
+
   return {
     profile: normalizedProfile,
     presetName,
     tierKey,
+    rateControlMode: String(presetCfg.rateControlMode ?? presets?.rateControlMode ?? 'constrained-vbr'),
+    cq: rawCq != null && Number.isFinite(Number(rawCq)) ? Number(rawCq) : null,
     targetVideoMbps: Number(tier.targetVideoMbps ?? 4.2),
     maxrateMbps: Number(tier.maxrateMbps ?? 6.3),
     bufsizeMbps: Number(tier.bufsizeMbps ?? 8.4),
