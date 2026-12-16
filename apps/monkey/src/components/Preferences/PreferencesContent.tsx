@@ -219,9 +219,11 @@ const PreferencesContent = defineComponent({
       if (res.online) {
         mcpStatus.value = 'online'
         const idx = res.libraryIndex
-        mcpStatusDetail.value = idx?.loaded
-          ? `已连接 · 已同步 ${idx.entryCount} 部作品 / ${idx.actorCount} 组演员别名`
-          : '已连接 · 尚未同步影视库刮削索引'
+        const cookieText = res.hasCookie ? 'Cookie 已就绪' : '未同步 Cookie（代理模式）'
+        const idxText = idx?.loaded
+          ? `已同步 ${idx.entryCount} 部作品 / ${idx.actorCount} 组演员别名`
+          : '尚未同步影视库刮削索引'
+        mcpStatusDetail.value = `已连接 · ${cookieText} · ${idxText}`
       }
       else {
         mcpStatus.value = 'offline'
@@ -236,7 +238,7 @@ const PreferencesContent = defineComponent({
       mcpStatusDetail.value = '正在同步 Cookie 与影视库索引...'
       try {
         const cookieRes = await pushCookieToMcpBridge(mcpBridgePort.value)
-        if (!cookieRes.ok) {
+        if (!cookieRes.ok && cookieRes.reason === 'bridge_error') {
           mcpStatus.value = 'offline'
           mcpStatusDetail.value = `Cookie 同步失败：${cookieRes.error || '请确认已启动本地 mcp-115'}`
           return
@@ -245,13 +247,21 @@ const PreferencesContent = defineComponent({
         await libStore.init()
         const payload = buildCompactLibraryIndexPayload(libStore.entries, libStore.customActorMerges)
         const idxRes = await pushLibraryIndexToMcpBridge(payload, mcpBridgePort.value)
+        const entryCount = idxRes.summary?.entryCount ?? payload.entries.length
+        const actorCount = idxRes.summary?.actorCount ?? 0
         if (idxRes.ok) {
           mcpStatus.value = 'online'
-          mcpStatusDetail.value = `同步成功：已写入 ${idxRes.summary?.entryCount ?? payload.entries.length} 部作品 / ${idxRes.summary?.actorCount ?? 0} 组演员别名`
+          mcpStatusDetail.value = cookieRes.ok
+            ? `同步成功：Cookie 已写入，已同步 ${entryCount} 部作品 / ${actorCount} 组演员别名`
+            : `索引已同步（${entryCount} 部作品 / ${actorCount} 组演员别名）；${cookieRes.error || 'Cookie 未自动写入（将使用代理模式）'}`
         }
-        else {
+        else if (cookieRes.ok) {
           mcpStatus.value = 'online'
           mcpStatusDetail.value = `Cookie 已同步，索引同步失败：${idxRes.error || '未知错误'}`
+        }
+        else {
+          mcpStatus.value = 'offline'
+          mcpStatusDetail.value = `同步失败：${idxRes.error || cookieRes.error || '请确认已启动本地 mcp-115'}`
         }
       }
       finally {

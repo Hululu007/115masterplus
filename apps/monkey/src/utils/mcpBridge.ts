@@ -1,5 +1,5 @@
 import type { CustomActorMergeGroup, LibraryEntry } from '@/utils/mediaIndex'
-import { GM_xmlhttpRequest } from '$'
+import { GM_cookie, GM_xmlhttpRequest } from '$'
 import { shallowRef, watch } from 'vue'
 import { userSettings } from './userSettings'
 
@@ -146,28 +146,190 @@ export async function checkMcpBridgeStatus(port?: number): Promise<McpBridgeStat
   }
 }
 
+export type McpCookiePushFailureReason = 'no_gm_cookie' | 'missing_httponly' | 'read_error' | 'bridge_error'
+
+const REQUIRED_115_COOKIE_NAMES = ['UID', 'CID', 'SEID'] as const
+const GM_COOKIE_TIMEOUT_MS = 3000
+
+interface GmCookieEntry {
+  name: string
+  value: string
+}
+
+type GmCookieListFn = (
+  details: { url?: string, domain?: string },
+  callback?: (cookies: GmCookieEntry[], error: string | null) => void,
+) => Promise<GmCookieEntry[]> | void
+
+function hasRequired115Cookies(cookie: string): boolean {
+  return REQUIRED_115_COOKIE_NAMES.every(name => new RegExp(`(?:^|;\\s*)${name}=[^;]+`).test(cookie))
+}
+
+function getGmCookieListFn(): GmCookieListFn | null {
+  if (typeof GM_cookie !== 'undefined' && typeof GM_cookie?.list === 'function')
+    return GM_cookie.list.bind(GM_cookie) as GmCookieListFn
+
+  const asyncApi = (globalThis as {
+    GM?: {
+      cookie?: {
+        list?: GmCookieListFn
+      }
+    }
+  }).GM?.cookie?.list
+  if (typeof asyncApi === 'function')
+    return asyncApi.bind((globalThis as { GM?: { cookie?: unknown } }).GM?.cookie) as GmCookieListFn
+
+  return null
+}
+
+function listGmCookies(
+  listFn: GmCookieListFn,
+  details: { url?: string, domain?: string },
+): Promise<GmCookieEntry[]> {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled)
+        return
+      settled = true
+      reject(new Error('读取 GM_cookie 超时'))
+    }, GM_COOKIE_TIMEOUT_MS)
+
+    const finishResolve = (cookies: GmCookieEntry[] | undefined | null) => {
+      if (settled)
+        return
+      settled = true
+      clearTimeout(timer)
+      resolve(Array.isArray(cookies) ? cookies : [])
+    }
+
+    const finishReject = (err: unknown) => {
+      if (settled)
+        return
+      settled = true
+      clearTimeout(timer)
+      reject(err instanceof Error ? err : new Error(String(err || '未知错误')))
+    }
+
+    try {
+      const maybePromise = listFn(details, (cookies, error) => {
+        if (error)
+          finishReject(new Error(error))
+        else
+          finishResolve(cookies)
+      })
+      if (maybePromise && typeof (maybePromise as Promise<GmCookieEntry[]>).then === 'function') {
+        void (maybePromise as Promise<GmCookieEntry[]>).then(
+          cookies => finishResolve(cookies),
+          err => finishReject(err),
+        )
+      }
+    }
+    catch (err) {
+      finishReject(err)
+    }
+  })
+}
+
+function mergeCookiesToHeader(cookieMap: Map<string, string>): string {
+  return Array.from(cookieMap.entries())
+    .map(([name, value]) => `${name}=${value}`)
+    .join('; ')
+}
+
+async function read115LoginCookie(): Promise<{
+  cookie: string | null
+  reason?: Exclude<McpCookiePushFailureReason, 'bridge_error'>
+  error?: string
+}> {
+  const listFn = getGmCookieListFn()
+  const cookieMap = new Map<string, string>()
+  let lastReadError: string | null = null
+
+  if (listFn) {
+    const currentUrl = typeof window !== 'undefined' && window.location?.href
+      ? window.location.href
+      : 'https://115.com/'
+    const queries: Array<{ url?: string, domain?: string }> = [{ url: currentUrl }]
+    if (currentUrl !== 'https://115.com/')
+      queries.push({ url: 'https://115.com/' })
+    queries.push({ domain: '115.com' })
+
+    for (const query of queries) {
+      try {
+        const entries = await listGmCookies(listFn, query)
+        for (const item of entries) {
+          if (item?.name)
+            cookieMap.set(item.name, item.value ?? '')
+        }
+        const merged = mergeCookiesToHeader(cookieMap)
+        if (hasRequired115Cookies(merged))
+          return { cookie: merged }
+      }
+      catch (err) {
+        lastReadError = err instanceof Error ? err.message : String(err || '未知错误')
+      }
+    }
+  }
+
+  const docCookie = typeof document !== 'undefined' ? (document.cookie || '') : ''
+  if (hasRequired115Cookies(docCookie))
+    return { cookie: docCookie }
+
+  if (!listFn) {
+    return {
+      cookie: null,
+      reason: 'no_gm_cookie',
+      error: '当前脚本管理器不支持 GM_cookie（无法读取 HttpOnly Cookie），将自动使用浏览器代理模式',
+    }
+  }
+
+  if (lastReadError && cookieMap.size === 0) {
+    return {
+      cookie: null,
+      reason: 'read_error',
+      error: `读取 Cookie 失败：${lastReadError}`,
+    }
+  }
+
+  return {
+    cookie: null,
+    reason: 'missing_httponly',
+    error: '未检测到完整 115 登录 Cookie（UID/CID/SEID 为 HttpOnly，请确认已登录 115 且使用支持 GM_cookie 的 Tampermonkey，否则自动使用浏览器代理模式）',
+  }
+}
+
 /** 将当前 115 登录 Cookie 推送到本地 mcp-115 桥 */
-export async function pushCookieToMcpBridge(port?: number): Promise<{ ok: boolean, error?: string }> {
-  if (typeof document === 'undefined')
-    return { ok: false, error: '当前环境无 document' }
-  const cookie = document.cookie || ''
-  if (!/UID=/.test(cookie) || !/CID=/.test(cookie) || !/SEID=/.test(cookie))
-    return { ok: false, error: '当前页面未检测到完整 115 登录 Cookie' }
+export async function pushCookieToMcpBridge(
+  port?: number,
+): Promise<{ ok: boolean, error?: string, reason?: McpCookiePushFailureReason }> {
+  const readResult = await read115LoginCookie()
+  if (!readResult.cookie) {
+    return {
+      ok: false,
+      reason: readResult.reason,
+      error: readResult.error,
+    }
+  }
 
   const targetPort = normalizeMcpBridgePort(port ?? userSettings.value.mcpBridgePort)
   try {
     const resp = await gmRequestJson<{ ok?: boolean, error?: string }>(
       'POST',
       `http://127.0.0.1:${targetPort}/cookie`,
-      { cookie },
+      { cookie: readResult.cookie },
       4000,
     )
     if (resp.status >= 200 && resp.status < 300 && resp.data?.ok)
       return { ok: true }
-    return { ok: false, error: resp.data?.error || `HTTP ${resp.status}` }
+    return { ok: false, reason: 'bridge_error', error: resp.data?.error || `HTTP ${resp.status}` }
   }
   catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : '推送 Cookie 失败' }
+    return {
+      ok: false,
+      reason: 'bridge_error',
+      error: err instanceof Error ? err.message : '推送 Cookie 失败',
+    }
   }
 }
 
@@ -282,27 +444,34 @@ export function initMcpBridgeWatcher() {
   }
 
   async function runProxyTask(port: number, task: { id: string, url: string, method?: string, body?: string }) {
+    const method = (task.method || 'GET').toUpperCase() as 'GET' | 'POST'
+    const headers: Record<string, string> = { accept: 'application/json' }
+    if (method === 'POST')
+      headers['content-type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
+
     try {
-      const fetchInit: RequestInit = {
-        method: task.method || 'GET',
-        credentials: 'include',
-      }
-      if (task.body && task.method === 'POST') {
-        fetchInit.headers = { 'Content-Type': 'application/x-www-form-urlencoded' }
-        fetchInit.body = task.body
-      }
-      const res = await fetch(task.url, fetchInit)
-      const body = await res.text()
+      const res = await new Promise<{ status: number, body: string }>((resolve, reject) => {
+        GM_xmlhttpRequest({
+          method,
+          url: task.url,
+          headers,
+          timeout: 20_000,
+          ...(task.body !== undefined ? { data: task.body } : {}),
+          onload: resp => resolve({ status: resp.status, body: resp.responseText ?? '' }),
+          onerror: () => reject(new Error('request failed')),
+          ontimeout: () => reject(new Error('request timeout')),
+        })
+      })
       await gmRequestJson('POST', `http://127.0.0.1:${port}/result`, {
         id: task.id,
         status: res.status,
-        body,
+        body: res.body,
       })
     }
     catch (err) {
       await gmRequestJson('POST', `http://127.0.0.1:${port}/result`, {
         id: task.id,
-        status: 500,
+        status: 0,
         body: JSON.stringify({ state: false, error: err instanceof Error ? err.message : 'proxy error' }),
       }).catch(() => undefined)
     }
@@ -311,12 +480,19 @@ export function initMcpBridgeWatcher() {
   async function startLoop(port: number) {
     stopLoop()
     const myGen = generation
+    let cookieSynced = false
 
-    void pushCookieToMcpBridge(port)
+    const syncCookie = () => pushCookieToMcpBridge(port).then((r) => {
+      if (r.ok && myGen === generation)
+        cookieSynced = true
+      return r
+    })
+
+    void syncCookie()
     refreshTimer = setInterval(() => {
       if (myGen !== generation)
         return
-      void pushCookieToMcpBridge(port)
+      void syncCookie()
     }, COOKIE_REFRESH_INTERVAL_MS)
 
     while (true) {
@@ -330,12 +506,15 @@ export function initMcpBridgeWatcher() {
         if (myGen !== generation)
           return
         if (resp.status === 200) {
-          if (mcpBridgeLiveState.value.status !== 'online') {
+          const wasOffline = mcpBridgeLiveState.value.status !== 'online'
+          if (wasOffline) {
             mcpBridgeLiveState.value = {
               ...mcpBridgeLiveState.value,
               status: 'online',
               error: undefined,
             }
+            if (!cookieSynced)
+              void syncCookie()
           }
           if (resp.data?.task) {
             await runProxyTask(port, resp.data.task)

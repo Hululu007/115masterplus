@@ -138,31 +138,6 @@
         </span>
       </Button>
 
-      <Tooltip placement="right">
-        <template #content>
-          <span class="block max-w-56 text-left leading-relaxed">
-            {{ t('sider.importReplacedTip') }}
-          </span>
-        </template>
-        <Button
-          variant="ghost"
-          size="xs"
-          class="bg-base-content/4 hover:bg-base-content/8 text-base-content/75 h-7 w-full justify-start gap-1.5 rounded-xl px-2.5 text-[11px] font-normal"
-          :disabled="store.indexing || importingLedger"
-          @click="triggerImportLedger"
-        >
-          <Icon :name="I.FOLDER_OPEN_LIGHT" size="xs" class="shrink-0" />
-          <span class="truncate">{{ t('sider.importReplaced') }}</span>
-        </Button>
-      </Tooltip>
-      <input
-        ref="ledgerInputRef"
-        type="file"
-        accept=".json,application/json"
-        class="hidden"
-        @change="handleImportLedgerFile"
-      >
-
       <Button
         variant="ghost"
         size="xs"
@@ -317,7 +292,6 @@ import { Button, Tooltip } from '@115master/ui'
 import { format } from '@115master/utils'
 import { computed, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useToast } from '@/components'
 import { t } from '@/i18n'
 import { I, Icon } from '@/icons'
 import { useDriveSpaceInfoStore } from '@/store/driveSpaceInfo'
@@ -329,45 +303,7 @@ const route = useRoute()
 const router = useRouter()
 const store = useMediaLibraryStore()
 const spaceInfo = useDriveSpaceInfoStore()
-const toast = useToast()
 const { emptyingRecycleBin, emptyRecycleBin } = useEmptyRecycleBin()
-const ledgerInputRef = shallowRef<HTMLInputElement | null>(null)
-const importingLedger = shallowRef(false)
-
-function triggerImportLedger() {
-  ledgerInputRef.value?.click()
-}
-
-async function handleImportLedgerFile(event: Event) {
-  const input = event.target as HTMLInputElement | null
-  const file = input?.files?.[0]
-  if (input)
-    input.value = ''
-  if (!file)
-    return
-
-  importingLedger.value = true
-  try {
-    const text = await file.text()
-    const parsed = JSON.parse(text) as unknown
-    const summary = await store.importReplacedMigrations(parsed)
-    if (summary.migratedPairsCount === 0) {
-      toast.info(t('sider.importReplacedEmpty'))
-      return
-    }
-    toast.success(t('sider.importReplacedSuccess', {
-      pairs: summary.migratedPairsCount,
-      mtimes: summary.preservedMtimeCount,
-      keys: summary.migratedLocalKeysCount + summary.migratedCoversCount,
-    }))
-  }
-  catch {
-    toast.error(t('sider.importReplacedError'))
-  }
-  finally {
-    importingLedger.value = false
-  }
-}
 
 const isCleanupActive = computed(() => route.name === 'library-cleanup')
 const duplicateGroupCount = computed(() => store.duplicateGroups.length)

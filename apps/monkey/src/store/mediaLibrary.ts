@@ -26,7 +26,7 @@ import type {
   UnifiedMediaMeta,
   WatchHistoryRecord,
 } from '@/utils/mediaIndex'
-import type { ActorWorksCacheEntry, MigrationSummary } from '@/utils/superSearch'
+import type { ActorWorksCacheEntry } from '@/utils/superSearch'
 import { useEventListener, useStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
@@ -116,15 +116,7 @@ import {
 } from '@/utils/mediaIndex'
 import { goToPlayer } from '@/utils/route'
 import { Scheduler } from '@/utils/scheduler'
-import {
-  applyPreservedMtimes,
-  loadPreservedMtimeMap,
-  loadVideoIndexSnapshot,
-  migrateLocalDataForReplacedFiles,
-  normalizeActorKey,
-  parseLedgerMigrationPairs,
-  saveVideoIndexSnapshot,
-} from '@/utils/superSearch'
+import { normalizeActorKey } from '@/utils/superSearch'
 import {
   getConfiguredIndexRootCids,
   userSettings,
@@ -1619,58 +1611,6 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     }
   }
 
-  async function importReplacedMigrations(rawJson: unknown): Promise<MigrationSummary> {
-    const pairs = parseLedgerMigrationPairs(rawJson)
-    if (pairs.length === 0) {
-      return {
-        migratedPairsCount: 0,
-        preservedMtimeCount: 0,
-        migratedLocalKeysCount: 0,
-        migratedCoversCount: 0,
-      }
-    }
-
-    const summary = await migrateLocalDataForReplacedFiles(pairs, { existingVideos: videos.value })
-    const preservedMap = loadPreservedMtimeMap()
-    const nextVideos = applyPreservedMtimes(videos.value, preservedMap)
-      .sort((a, b) => b.mtime - a.mtime)
-    videos.value = nextVideos
-
-    const snap = await loadVideoIndexSnapshot()
-    if (snap) {
-      await saveVideoIndexSnapshot({
-        ...snap,
-        items: applyPreservedMtimes(snap.items, preservedMap).sort((a, b) => b.mtime - a.mtime),
-      })
-    }
-
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const rawAv = localStorage.getItem(MANUAL_AV_BINDINGS_STORAGE_KEY)
-        if (rawAv)
-          manualAvBindings.value = sanitizeManualAvBindings(JSON.parse(rawAv))
-        const rawActors = localStorage.getItem(MANUAL_ENTRY_ACTORS_STORAGE_KEY)
-        if (rawActors)
-          manualEntryActorsMap.value = sanitizeManualEntryActorsMap(JSON.parse(rawActors))
-        const rawPl = localStorage.getItem(MEDIA_PLAYLISTS_STORAGE_KEY)
-        if (rawPl)
-          playlists.value = sanitizeMediaPlaylists(JSON.parse(rawPl))
-        const rawCol = localStorage.getItem(MANUAL_COLLECTIONS_STORAGE_KEY)
-        if (rawCol)
-          manualCollections.value = sanitizeManualCollections(JSON.parse(rawCol))
-        const rawWh = localStorage.getItem(WATCH_HISTORY_STORAGE_KEY)
-        if (rawWh)
-          watchHistory.value = sanitizeWatchHistory(JSON.parse(rawWh))
-      }
-      catch {
-        // 忽略本地状态刷新异常
-      }
-    }
-
-    await rebuildEntriesAsync()
-    return summary
-  }
-
   return {
     initialized,
     initializing,
@@ -1679,7 +1619,6 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     indexError,
     lastIndexedAt,
     videos,
-    importReplacedMigrations,
     markerDocs,
     entries,
     actorWorks,

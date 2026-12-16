@@ -94,6 +94,7 @@ export default defineConfig({
         'run-at': 'document-start',
         'grant': [
           'GM_addValueChangeListener',
+          'GM_cookie',
           'GM_deleteValue',
         ],
         'include': [
