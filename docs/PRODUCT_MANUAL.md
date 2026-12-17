@@ -344,7 +344,7 @@ pnpm install
 
 > 15 秒实拍三框并列对比（**左：原片 `19.15 GB` ｜ 中：一级 `balanced` ~`4.9 GB` · VMAF `96.11` ｜ 右：二级 `compact` ~`3.1 GB` · VMAF `93.74`**）：
 
-<video controls playsinline width="100%" src="https://github.com/user-attachments/assets/c6f76147-b0c4-4b7b-ba8b-1959cd8be7b8"></video>
+<video controls playsinline width="100%" src="https://github.com/user-attachments/assets/b40b19a3-5e54-490f-8338-a21239a7c1b7"></video>
 
 - **三重强制保护**：凡带有 **115 星标**、**文字标签** 或 **播放器打点** 的影片，无论目录是否设为 `compact`，一律强制按**一级 `balanced`** 保护，绝不降分辨率。
 - **严格质检与回收站兜底**：成片须全部通过 `hevc + aac` 校验、时长差 `<= 5s`、净省 `>= 25%` 与 `< 5 GiB` 直传上限；替换时原片**仅移入 115 回收站（绝不永久删除）**，同步迁移云端星标/标签，并由 `115master` 自动继承原入库时间（`mtime`）、自定义封面、手动绑定与片单。

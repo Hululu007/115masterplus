@@ -176,7 +176,7 @@ https://github.com/amasun/115master/releases/latest/download/115master-fusion.us
 
 > 15 秒实拍三框并列对比（**左：原片 `19.15 GB` ｜ 中：一级 `balanced` ~`4.9 GB` · VMAF `96.11` ｜ 右：二级 `compact` ~`3.1 GB` · VMAF `93.74`**）：
 
-https://github.com/user-attachments/assets/c6f76147-b0c4-4b7b-ba8b-1959cd8be7b8
+https://github.com/user-attachments/assets/b40b19a3-5e54-490f-8338-a21239a7c1b7
 
 ### 你应该怎么用？
 
