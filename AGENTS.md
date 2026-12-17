@@ -138,6 +138,10 @@ Multi-context —— 根目录 `CONTEXT-MAP.md` 指向各 package/app 的 `CONTE
 
 组件 Story 的所有权、分类、Args/Controls、fixture、可访问性与显式 `.test()` 规范。详见 `docs/agents/component-stories.md`。
 
+### Video Compressor
+
+115 网盘两级封顶 CQ 压片原则、门限、VMAF 质检与原子安全替换规范（独立可移植 Skill 包），详见 `.agents/skills/115-video-compressor/SKILL.md`（包内自带 `presets.json` 与 `scripts/*.mjs`；仓库工程实现位于 `tools/video-compressor/`）。
+
 ### Feature Catalog & Product Manual（主要功能总览与产品说明书定期维护）
 
 - 插件全部核心功能总览维护在 `@docs/FEATURES.md`（第一部分为继承自 `115master` 与 `fusion` 的基础功能，第二部分为本新版 `115 master fusion+` 新增的大功能模块），用户向 Wiki 说明书维护在 `@docs/PRODUCT_MANUAL.md`。

@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 470" width="1120" height="470" role="img" aria-label="115 智能压片机制与 VMAF 两级工作流">
+  <defs>
+    <style>
+      .ui-font { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', Roboto, sans-serif; }
+      .mono-font { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+    <clipPath id="vcClip">
+      <rect x="0" y="0" width="1120" height="470" rx="16" />
+    </clipPath>
+    <linearGradient id="barBloated" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e11d48" />
+      <stop offset="100%" stop-color="#f97316" />
+    </linearGradient>
+    <linearGradient id="barL1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#60a5fa" />
+    </linearGradient>
+    <linearGradient id="barL2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#34d399" />
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#vcClip)" class="ui-font">
+    <rect x="0" y="0" width="1120" height="470" fill="#000000" />
+
+    <!-- Header -->
+    <text x="28" y="38" fill="#f5f5f7" font-size="16" font-weight="700">115 智能压片体系 · VMAF 视觉无损校准与两级封顶 CQ 流水线</text>
+    <text x="530" y="38" fill="#71717a" font-size="12">2 小时正片 2–5 GB 即可清晰，星标/标签/打点自动保护，替换后原排序无感继承</text>
+
+    <!-- Upper Left Card: Pain Points -->
+    <rect x="28" y="58" width="420" height="194" rx="14" fill="#121214" stroke="#262629" stroke-width="1" />
+    <text x="46" y="84" fill="#f43f5e" font-size="11.5" font-weight="700">为什么 115 网盘空间总是告急？</text>
+
+    <rect x="46" y="98" width="184" height="62" rx="10" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="58" y="120" fill="#f5f5f7" font-size="12" font-weight="600">码率严重过剩</text>
+    <text x="58" y="138" fill="#a1a1aa" font-size="10.5">站点动辄 15–30 Mbps</text>
+    <text x="58" y="152" fill="#71717a" font-size="10">单部 2–3 小时占 20–38 GB</text>
+
+    <rect x="244" y="98" width="186" height="62" rx="10" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="256" y="120" fill="#f5f5f7" font-size="12" font-weight="600">AI 放大假 4K 虚胖</text>
+    <text x="256" y="138" fill="#a1a1aa" font-size="10.5">Topaz 1080P 硬拉 4K</text>
+    <text x="256" y="152" fill="#71717a" font-size="10">有效细节未增，体积翻 4 倍</text>
+
+    <rect x="46" y="172" width="184" height="62" rx="10" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="58" y="194" fill="#f5f5f7" font-size="12" font-weight="600">去码二次重压膨胀</text>
+    <text x="58" y="212" fill="#a1a1aa" font-size="10.5">老旧 H.264 / 过高恒定码率</text>
+    <text x="58" y="226" fill="#71717a" font-size="10">8-bit 暗部色带 + 冗余码率</text>
+
+    <rect x="244" y="172" width="186" height="62" rx="10" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="256" y="194" fill="#f5f5f7" font-size="12" font-weight="600">人工压制容易翻车</text>
+    <text x="256" y="212" fill="#a1a1aa" font-size="10.5">盲目压小导致暗部糊块</text>
+    <text x="256" y="226" fill="#71717a" font-size="10">或覆盖原排序/丢失刮削数据</text>
+
+    <!-- Upper Right Card: Size & VMAF Comparison -->
+    <rect x="464" y="58" width="628" height="194" rx="14" fill="#121214" stroke="#262629" stroke-width="1" />
+    <text x="484" y="84" fill="#60a5fa" font-size="11.5" font-weight="700">典型虚胖片体积对比（HEVC 10-bit 封顶 CQ + VMAF 实测标定）</text>
+
+    <!-- Row 1: Original Bloated -->
+    <text x="484" y="114" fill="#e4e4e7" font-size="12" font-weight="600">虚胖原片（4K AI 放大 / 高码率）</text>
+    <text x="1072" y="114" text-anchor="end" fill="#fb7185" font-size="12" font-weight="700" class="mono-font">25 – 38 GB（20–31 Mbps）</text>
+    <rect x="484" y="122" width="588" height="14" rx="7" fill="#1f1f23" />
+    <rect x="484" y="122" width="588" height="14" rx="7" fill="url(#barBloated)" />
+
+    <!-- Row 2: Level 1 -->
+    <text x="484" y="160" fill="#e4e4e7" font-size="12" font-weight="600">一级 balanced（封顶 CQ 26 · 原分辨率 · 星标/标签/打点自动保护）</text>
+    <text x="1072" y="160" text-anchor="end" fill="#60a5fa" font-size="12" font-weight="700" class="mono-font">~3.2 – 6.8 GB · VMAF 95–97</text>
+    <rect x="484" y="168" width="588" height="14" rx="7" fill="#1f1f23" />
+    <rect x="484" y="168" width="126" height="14" rx="7" fill="url(#barL1)" />
+    <text x="620" y="179" fill="#93c5fd" font-size="10.5">肉眼无损 · 复杂动态自动向 maxrate 借预算</text>
+
+    <!-- Row 3: Level 2 -->
+    <text x="484" y="206" fill="#e4e4e7" font-size="12" font-weight="600">二级 compact（封顶 CQ 30 · 4K 自动降 1080P · 轻存档首选）</text>
+    <text x="1072" y="206" text-anchor="end" fill="#34d399" font-size="12" font-weight="700" class="mono-font">~2.0 – 3.5 GB · VMAF 91–94</text>
+    <rect x="484" y="214" width="588" height="14" rx="7" fill="#1f1f23" />
+    <rect x="484" y="214" width="68" height="14" rx="7" fill="url(#barL2)" />
+    <text x="562" y="225" fill="#6ee7b7" font-size="10.5">狂省 80%–93% · 体积稳定 &lt; 5 GiB 走免分片高速直传</text>
+
+    <!-- Lower Section: 4-Step Pipeline -->
+    <!-- Step 1 -->
+    <rect x="28" y="272" width="242" height="172" rx="14" fill="#121214" stroke="#262629" stroke-width="1" />
+    <text x="46" y="298" fill="#a1a1aa" font-size="11" font-weight="700">STEP 1 · 零下载预检</text>
+    <rect x="46" y="312" width="206" height="52" rx="9" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="58" y="333" fill="#f5f5f7" font-size="11.5" font-weight="600">全盘 ledger 秒级粗筛</text>
+    <text x="58" y="351" fill="#a1a1aa" font-size="10.5">按净省空间降序排优先级</text>
+    <rect x="46" y="374" width="206" height="54" rx="9" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="58" y="395" fill="#f5f5f7" font-size="11.5" font-weight="600">远程 ffprobe 探明底细</text>
+    <text x="58" y="413" fill="#a1a1aa" font-size="10.5">识别 videoai 假 4K 与真实编码</text>
+
+    <!-- Arrow 1->2 -->
+    <line x1="270" y1="358" x2="296" y2="358" stroke="#52525b" stroke-width="1.5" />
+    <polygon points="292,353 302,358 292,363" fill="#52525b" />
+
+    <!-- Step 2 -->
+    <rect x="302" y="272" width="242" height="172" rx="14" fill="#121214" stroke="#2585ff" stroke-opacity="0.35" stroke-width="1" />
+    <text x="320" y="298" fill="#60a5fa" font-size="11" font-weight="700">STEP 2 · 封顶 CQ 硬压</text>
+    <rect x="320" y="312" width="206" height="52" rx="9" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="332" y="333" fill="#f5f5f7" font-size="11.5" font-weight="600">10-bit HEVC + hvc1</text>
+    <text x="332" y="351" fill="#a1a1aa" font-size="10.5">GPU 硬件缩放 / 音频智能透传</text>
+    <rect x="320" y="374" width="206" height="54" rx="9" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="332" y="395" fill="#f5f5f7" font-size="11.5" font-weight="600">Range 断点续传防重下</text>
+    <text x="332" y="413" fill="#a1a1aa" font-size="10.5">干净片自动降码，难片冲上限</text>
+
+    <!-- Arrow 2->3 -->
+    <line x1="544" y1="358" x2="570" y2="358" stroke="#52525b" stroke-width="1.5" />
+    <polygon points="566,353 576,358 566,363" fill="#52525b" />
+
+    <!-- Step 3 -->
+    <rect x="576" y="272" width="242" height="172" rx="14" fill="#121214" stroke="#8b5cf6" stroke-opacity="0.35" stroke-width="1" />
+    <text x="594" y="298" fill="#a78bfa" font-size="11" font-weight="700">STEP 3 · 3 道质检 + VMAF</text>
+    <rect x="594" y="312" width="206" height="52" rx="9" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="606" y="333" fill="#f5f5f7" font-size="11.5" font-weight="600">容器 / 时长 / 收益门禁</text>
+    <text x="606" y="351" fill="#a1a1aa" font-size="10.5">hevc+aac · 时差&lt;=5s · 省&gt;=25%</text>
+    <rect x="594" y="374" width="206" height="54" rx="9" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="606" y="395" fill="#f5f5f7" font-size="11.5" font-weight="600">Netflix libvmaf 抽样评估</text>
+    <text x="606" y="413" fill="#a1a1aa" font-size="10.5">验证视觉无损，不达标不替换</text>
+
+    <!-- Arrow 3->4 -->
+    <line x1="818" y1="358" x2="844" y2="358" stroke="#52525b" stroke-width="1.5" />
+    <polygon points="840,353 850,358 840,363" fill="#52525b" />
+
+    <!-- Step 4 -->
+    <rect x="850" y="272" width="242" height="172" rx="14" fill="#121214" stroke="#10b981" stroke-opacity="0.35" stroke-width="1" />
+    <text x="868" y="298" fill="#34d399" font-size="11" font-weight="700">STEP 4 · 原子替换与保序</text>
+    <rect x="868" y="312" width="206" height="52" rx="9" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="880" y="333" fill="#f5f5f7" font-size="11.5" font-weight="600">流式上传 + 仅移回收站</text>
+    <text x="880" y="351" fill="#a1a1aa" font-size="10.5">迁移星标/标签，绝不永久删原片</text>
+    <rect x="868" y="374" width="206" height="54" rx="9" fill="#1c1c1e" stroke="#2c2c2f" stroke-width="1" />
+    <text x="880" y="395" fill="#f5f5f7" font-size="11.5" font-weight="600">115master 原排序继承</text>
+    <text x="880" y="413" fill="#a1a1aa" font-size="10.5">自动回填原入库时间/封面/片单</text>
+  </g>
+</svg>

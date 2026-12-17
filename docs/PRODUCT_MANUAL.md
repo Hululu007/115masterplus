@@ -316,6 +316,34 @@ pnpm install
 
 ---
 
+## AI 智能压片 Skill（VMAF 视觉无损两级瘦身） :id=video-compressor
+
+本仓库同时内置一套**完全独立、硬件无关**的压片 Agent Skill（[`.agents/skills/115-video-compressor/`](https://github.com/amasun/115master/tree/v2/.agents/skills/115-video-compressor)），自带 `presets.json` 阈值配置与零依赖 `scripts/*.mjs` 策略脚本，可直接让 **Claude Code / Cursor / Codex / Antigravity / OpenCode** 等主流 AI 工具指导并安全执行 115 网盘视频瘦身。
+
+### 1. 为什么要压片？
+
+- **网盘空间被“虚胖片”白白吞噬**：外部片源站普遍存在**码率过剩**（2 小时正片动辄 15–38 GB）、**Topaz AI 放大假 4K**（有效细节未增、体积翻 4 倍）、**去码二次重压膨胀**与老旧 `H.264 / AVI` 封装等问题。
+- **2 小时视频 `2 – 5 GB` 已足够清晰**：采用 **HEVC 10-bit（`main10` + `p010le` + `hvc1`）** 配合 **Netflix `libvmaf` 视觉无损校准**，在削减 70%–90% 冗余体积的同时保持与大码率原片肉眼一致的观感，并消除 8-bit 暗部色带。
+
+![115 智能压片机制与 VMAF 两级工作流](assets/video-compressor-workflow.svg)
+
+### 2. 两档封顶 CQ 标准与三重自动保护
+
+| 级别 | 定位 | NVENC 封顶 CQ | VideoToolbox / 通用参考 | 分辨率策略 | VMAF 预期 |
+| :--- | :--- | :---: | :---: | :--- | :---: |
+| **一级 `balanced`** | 收藏 / 精看 / 视觉无损 | **封顶 `CQ 26`** | 1080P `4.5M` / 4K `10.0M` | 保持原分辨率 | **95–97** |
+| **二级 `compact`** | 轻存档 / 极致省空间 | **封顶 `CQ 30`** | 1080P `2.8M` / 4K→1080P `3.0M` | **4K 自动降 1080P** | **91–94** |
+
+- **三重强制保护**：凡带有 **115 星标**、**文字标签** 或 **播放器打点** 的影片，无论目录是否设为 `compact`，一律强制按**一级 `balanced`** 保护，绝不降分辨率。
+- **严格质检与回收站兜底**：成片须全部通过 `hevc + aac` 校验、时长差 `<= 5s`、净省 `>= 25%` 与 `< 5 GiB` 直传上限；替换时原片**仅移入 115 回收站（绝不永久删除）**，同步迁移云端星标/标签，并由 `115master` 自动继承原入库时间（`mtime`）、自定义封面、手动绑定与片单。
+
+### 3. 如何使用独立 Skill 包？
+
+1. **导入 Skill**：在支持 Agent Skills 的 AI 客户端打开本仓库即可自动识别；也可将 `.agents/skills/115-video-compressor/` 整个目录单独复制到本机全局 Skills 目录（如 `~/.agents/skills/` 或 `~/.claude/skills/`）独立使用。
+2. **对话触发**：直接向 AI 下达指令（例如 `「按 115-video-compressor 规范筛选网盘高码率候选，先用远程 ffprobe 查是不是假 4K」`）。若指令中未明确级别或范围，AI 会先完成只读探测、主动说明两档差异并给出预估体积账单供你拍板。
+
+---
+
 ## 第 12 章：常见问题与排障（FAQ） :id=ch12
 
 | 现象 | 可能原因 | 处理办法 |

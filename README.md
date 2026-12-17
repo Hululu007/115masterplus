@@ -149,6 +149,39 @@ https://github.com/amasun/115master/releases/latest/download/115master-fusion.us
 
 ---
 
+## AI Skills 与自动化工具（MCP + 智能压片）
+
+本仓库内置两套标准 Agent Skill（兼容 **Claude Code / Cursor / Codex / Antigravity / OpenCode** 等主流 AI 编程与自动化助手），可直接让 AI 接管网盘整理与 GPU 压片流水线：
+
+### 为什么需要智能压片？
+
+- **网盘空间被“虚胖片”白白吃满**：目前各类视频站普遍存在**码率过剩**（2 小时视频动辄 15–38 GB）、**Topaz AI 放大假 4K**（分辨率虚高但有效细节未增）、**去码二次重压膨胀**与老旧 `H.264 / AVI` 编码等问题。
+- **2 小时正片 `2 – 5 GB` 已足够清晰**：借助 **HEVC 10-bit（`p010le` + `hvc1`）** 与 **Netflix VMAF 视觉无损校准**，在压掉 70%–90% 冗余体积的同时，保证成片与大码率原片肉眼观感一致、消除暗部色带。
+- **两档封顶 CQ 选择 + 三重自动保护**：
+  - **一级 `balanced`（封顶 `CQ 26` · VMAF 95–97 · 视觉无损）**：保留原分辨率，适合收藏、精看作品；**凡带有 115 星标、文字标签或播放器打点的影片，系统强制自动走一级保护**。
+  - **二级 `compact`（封顶 `CQ 30` · VMAF 91–94 · 轻存档首选）**：4K 自动降为 1080P，干净片自动降码率、高动态片仍可冲向上限不糊屏，通常控制在 `5 GiB` 以内走免分片高速直传。
+- **安全兜底与无感继承**：替换前先过 3 道 `ffprobe` 门禁，原片**仅移入 115 回收站（绝不永久删除）**，并自动迁移云端星标/标签；配合本地 `mcp-115` 桥接，115master 影视库同步时会自动继承**原入库排序（`mtime`）、自定义封面、手动番号绑定、片单与观看历史**。
+
+<p align="center">
+  <img src="./docs/assets/video-compressor-workflow.svg" alt="115 智能压片机制与 VMAF 两级工作流" width="100%" />
+</p>
+
+### 你应该怎么用？
+
+1. **直接复用独立 Skill 包**：`.agents/skills/115-video-compressor/` 是**完全自包含的独立技能包**（内置 `presets.json` 阈值配置与零依赖 `scripts/*.mjs` 策略模块），支持 **Claude Code / Cursor / Codex / Antigravity / OpenCode** 等主流 AI 工具直接发现，也可单独复制该文件夹到任意设备的全局 Skills 目录（如 `~/.agents/skills/` 或 `~/.claude/skills/`）独立使用。
+2. **准备本机或远端运行环境**：保证宿主机装有 `ffmpeg / ffprobe`（自动适配 NVIDIA NVENC / Apple VideoToolbox / QSV / CPU）并配置好 115 登录态即可（如需自动继承原入库排序，可在 115master 设置页开启「本地 MCP 桥接」）。
+3. **直接用自然语言让 AI 按规范执行**：
+   - 扫描筛选：`「按 115-video-compressor 规范筛选网盘高码率候选，并用远程 ffprobe 查是不是 AI 假 4K」`
+   - 批量压制：`「把这几部按二级 CQ 30（4K 降 1080P）压制并安全替换，原片只进回收站」`
+   - 样片评估：`「先抽 1 分钟片段做一级 CQ 26 和二级 CQ 30 的 VMAF 对比给我看」`
+
+| Skill | 路径 | 核心能力 |
+| :--- | :--- | :--- |
+| **115 智能压片（独立 Skill 包）** | [`.agents/skills/115-video-compressor/`](.agents/skills/115-video-compressor/SKILL.md) | 硬件无关通用压片规范（内置 `presets.json` 与 `scripts/*.mjs`）：两级封顶 CQ（`CQ 26` / `CQ 30`）、三重保护、零下载 `ffprobe` 与假 4K 识别、VMAF 质检门禁、断点续传与原子安全替换 |
+| **115 网盘 MCP（`mcp-115`）** | [`tools/mcp-115/skill/SKILL.md`](tools/mcp-115/skill/SKILL.md) | 结合 115master 刮削索引（演员/曾用名/番号）安全整理目录、去重清理（仅移入回收站），以及在设置页通过 `mcp115://` 协议一键拉起本机桥接服务 |
+
+---
+
 ## 开发
 
 ```bash
