@@ -166,6 +166,14 @@ https://github.com/amasun/115master/releases/latest/download/115master-fusion.us
   <img src="./docs/assets/video-compressor-workflow.svg" alt="115 智能压片机制与 VMAF 两级工作流" width="100%" />
 </p>
 
+#### 院线蓝光实测对比（《X战警：天启》2016 BluRay 1080P · 143.9 分钟）
+
+| 档位 | 编码与规格 | 片段实测码率 | **VMAF（均分 / P5）** | **全片估算体积（含音频）** | 相比原片节省 |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **原片** | `H.264` 8-bit（`1920×800`） | `9.22 Mbps` | —（基准 `100`） | **`19.15 GB`**（原片实际） | — |
+| **一级 `balanced`** | `HEVC 10-bit`（`4.5M / max 6.8M`） | `4.20 Mbps` | **`96.11` / `93.73`** | **`~4.72 – 5.06 GB`** | **省 ~74%（约 14.1 – 14.4 GB）** |
+| **二级 `compact`** | `HEVC 10-bit`（`2.8M / max 4.2M`） | `2.76 Mbps` | **`93.74` / `88.15`** | **`~3.10 – 3.16 GB`** | **省 ~84%（约 16.0 GB）** |
+
 ### 你应该怎么用？
 
 1. **直接复用独立 Skill 包**：`.agents/skills/115-video-compressor/` 是**完全自包含的独立技能包**（内置 `presets.json` 阈值配置与零依赖 `scripts/*.mjs` 策略模块），支持 **Claude Code / Cursor / Codex / Antigravity / OpenCode** 等主流 AI 工具直接发现，也可单独复制该文件夹到任意设备的全局 Skills 目录（如 `~/.agents/skills/` 或 `~/.claude/skills/`）独立使用。
