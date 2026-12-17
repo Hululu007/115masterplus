@@ -4,6 +4,27 @@ import { getAvNumber } from '@/utils/getNumber'
 import { pruneDuplicateGroupsByFids, saveVideoIndexSnapshot } from '@/utils/mediaIndex'
 
 const PERSIST_DEBOUNCE_MS = 600
+export const LIBRARY_STAR_SYNC_STORAGE_KEY = '115Master_library_star_sync_v1'
+
+export interface ApplyFilesStarOptions {
+  skipBroadcast?: boolean
+  skipPersist?: boolean
+}
+
+/** 跨标签广播文件星标变更，保持独立播放页与影视库标签页同步 */
+export function broadcastFilesStarSync(fids: string[], starred: boolean) {
+  if (fids.length === 0 || typeof localStorage === 'undefined')
+    return
+  try {
+    localStorage.setItem(
+      LIBRARY_STAR_SYNC_STORAGE_KEY,
+      JSON.stringify({ fids, starred, at: Date.now() }),
+    )
+  }
+  catch {
+    // 忽略 storage 不可用或配额异常
+  }
+}
 
 export interface LibraryMutationsContext {
   videos: ShallowRef<IndexedVideo[]>
@@ -99,7 +120,7 @@ export function createLibraryMutations(ctx: LibraryMutationsContext) {
     }, PERSIST_DEBOUNCE_MS)
   }
 
-  async function applyFilesStar(fids: string[], starred: boolean) {
+  async function applyFilesStar(fids: string[], starred: boolean, options?: ApplyFilesStarOptions) {
     if (fids.length === 0)
       return
     const fidSet = new Set(fids)
@@ -120,11 +141,14 @@ export function createLibraryMutations(ctx: LibraryMutationsContext) {
     ctx.videos.value = next
     await yieldToMainThread()
     ctx.rebuildEntries({ preserveDuplicates: true })
-    schedulePersistVideosSnapshot()
+    if (!options?.skipPersist)
+      schedulePersistVideosSnapshot()
+    if (!options?.skipBroadcast)
+      broadcastFilesStarSync(fids, starred)
   }
 
-  async function applyFileStar(fid: string, starred: boolean) {
-    await applyFilesStar([fid], starred)
+  async function applyFileStar(fid: string, starred: boolean, options?: ApplyFilesStarOptions) {
+    await applyFilesStar([fid], starred, options)
   }
 
   async function applyFilesLabels(updates: Array<{ fid: string, labels: IndexedVideoLabel[] }>) {

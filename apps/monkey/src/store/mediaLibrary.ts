@@ -1583,6 +1583,7 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     missedScrapeKeys,
     customCoverKeys,
     customAvatarUrls,
+    applyFilesStar,
     rebuildEntries,
     rebuildEntriesAsync,
     rebuildIndexOnly,

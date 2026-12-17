@@ -1,7 +1,7 @@
 import type { IndexedVideo } from '@/utils/mediaIndex'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shallowRef } from 'vue'
-import { createLibraryMutations } from '../createLibraryMutations'
+import { createLibraryMutations, LIBRARY_STAR_SYNC_STORAGE_KEY } from '../createLibraryMutations'
 
 const { mockSaveSnapshot } = vi.hoisted(() => ({
   mockSaveSnapshot: vi.fn(async () => {}),
@@ -33,6 +33,7 @@ describe('createLibraryMutations', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     vi.useRealTimers()
   })
 
@@ -83,5 +84,35 @@ describe('createLibraryMutations', () => {
 
     await vi.advanceTimersByTimeAsync(700)
     expect(mockSaveSnapshot).toHaveBeenCalledTimes(1)
+  })
+
+  it('星标变更默认广播跨标签同步，skipBroadcast 为 true 时不重复写入', async () => {
+    const store = new Map<string, string>()
+    const setItem = vi.fn((key: string, value: string) => {
+      store.set(key, value)
+    })
+    vi.stubGlobal('localStorage', { setItem })
+
+    const videos = shallowRef([makeVideo('f1'), makeVideo('f2')])
+    const mutations = createLibraryMutations({
+      videos,
+      snapshotMeta: shallowRef({ rootCids: ['0'], lastFullSyncAt: 1000, lastSyncAt: 1000 }),
+      duplicateGroups: shallowRef([]),
+      duplicateAnalyzedAt: shallowRef(0),
+      duplicateStale: shallowRef(false),
+      duplicateAnalyzing: shallowRef(false),
+      rebuildEntries: vi.fn(),
+      logger: { warn: vi.fn() },
+    })
+
+    await mutations.applyFilesStar(['f1'], true)
+    expect(setItem).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(store.get(LIBRARY_STAR_SYNC_STORAGE_KEY) ?? '{}')).toMatchObject({
+      fids: ['f1'],
+      starred: true,
+    })
+
+    await mutations.applyFilesStar(['f2'], true, { skipBroadcast: true })
+    expect(setItem).toHaveBeenCalledTimes(1)
   })
 })

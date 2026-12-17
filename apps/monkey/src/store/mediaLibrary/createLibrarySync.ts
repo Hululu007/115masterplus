@@ -36,6 +36,7 @@ import {
   normalizeIndexRootFolders,
   replaceIndexFoldersForCategory,
 } from '@/utils/userSettings'
+import { LIBRARY_STAR_SYNC_STORAGE_KEY } from './createLibraryMutations'
 
 export interface LibrarySyncContext {
   initialized: ShallowRef<boolean>
@@ -66,6 +67,7 @@ export interface LibrarySyncContext {
   rebuildEntries: (options?: { preserveDuplicates?: boolean }) => void
   rebuildEntriesAsync?: (options?: { preserveDuplicates?: boolean }) => Promise<void>
   rebuildIndexOnly?: () => void
+  applyFilesStar?: (fids: string[], starred: boolean, options?: { skipBroadcast?: boolean, skipPersist?: boolean }) => Promise<void>
   enqueueScrape: (mediaKey: string) => void
   logger: { error: (...args: unknown[]) => void }
 }
@@ -468,9 +470,25 @@ export function createLibrarySync(ctx: LibrarySyncContext) {
       return
     nativeDeleteListenerInstalled = true
     window.addEventListener('storage', (event: StorageEvent) => {
-      if (event.key !== NATIVE_DELETE_SYNC_STORAGE_KEY || !ctx.initialized.value)
+      if (!ctx.initialized.value)
         return
-      void reloadFromCache()
+      if (event.key === NATIVE_DELETE_SYNC_STORAGE_KEY) {
+        void reloadFromCache()
+        return
+      }
+      if (event.key === LIBRARY_STAR_SYNC_STORAGE_KEY && event.newValue) {
+        try {
+          const parsed = JSON.parse(event.newValue) as { fids?: unknown, starred?: unknown }
+          if (!Array.isArray(parsed.fids) || typeof parsed.starred !== 'boolean')
+            return
+          const fids = parsed.fids.filter((item): item is string => typeof item === 'string' && item.length > 0)
+          if (fids.length > 0)
+            void ctx.applyFilesStar?.(fids, parsed.starred, { skipBroadcast: true })
+        }
+        catch {
+          // 忽略格式异常的跨标签同步消息
+        }
+      }
     })
   }
 

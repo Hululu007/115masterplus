@@ -9,14 +9,18 @@ export function useMark(DataFileInfo: ReturnType<typeof useDataFileInfo>) {
   const isMark = shallowRef<boolean | null>(null)
 
   /** 切换收藏状态 */
-  const toggleMark = async () => {
+  const toggleMark = async (): Promise<boolean> => {
+    if (!DataFileInfo.state.file_id)
+      return false
     const res = await drive115.file.starFiles({
       file_id: DataFileInfo.state.file_id,
       star: isMark.value ? Api.FileApi.Req.MarkStatus.Unmark : Api.FileApi.Req.MarkStatus.Mark,
     })
     if (res.state) {
       isMark.value = !isMark.value
+      return true
     }
+    return false
   }
 
   // 同步文件收藏状态

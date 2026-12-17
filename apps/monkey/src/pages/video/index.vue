@@ -348,6 +348,7 @@ import { useMoveAction } from '@/hooks/useDriveAction/useMoveAction'
 import { useLockFn } from '@/hooks/useLockFn'
 import { I, Icon } from '@/icons'
 import { useMediaLibraryStore } from '@/store/mediaLibrary'
+import { broadcastFilesStarSync } from '@/store/mediaLibrary/createLibraryMutations'
 import { subtitlePreference } from '@/utils/cache/subtitlePreference'
 import { clsx } from '@/utils/clsx'
 import { drive115 } from '@/utils/drive115Instance'
@@ -993,13 +994,34 @@ async function loadData(isFirst = true) {
 
 /** 处理收藏 */
 async function handleMark() {
-  // 切换星标
-  await DataMark.toggleMark()
+  const ok = await DataMark.toggleMark()
+  if (!ok)
+    return
+
+  const starred = Boolean(DataMark.isMark.value)
   // 更新播放列表项星标
   DataPlaylist.updateItemMark(
     DataFileInfo.state.pick_code,
-    !!DataMark.isMark.value,
+    starred,
   )
+
+  const fid = DataFileInfo.state.file_id ? String(DataFileInfo.state.file_id) : ''
+  if (!fid)
+    return
+
+  try {
+    const libraryStore = useMediaLibraryStore()
+    if (!libraryStore.initialized)
+      await libraryStore.init()
+    if (libraryStore.videos.some(video => video.fid === fid)) {
+      await libraryStore.applyFileStar(fid, starred)
+      return
+    }
+  }
+  catch {
+    // 忽略非 Pinia 环境
+  }
+  broadcastFilesStarSync([fid], starred)
 }
 
 /**
