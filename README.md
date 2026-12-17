@@ -174,6 +174,10 @@ https://github.com/amasun/115master/releases/latest/download/115master-fusion.us
 | **一级 `balanced`** | `HEVC 10-bit`（`4.5M / max 6.8M`） | `4.20 Mbps` | **`96.11` / `93.73`** | **`~4.72 – 5.06 GB`** | **省 ~74%（约 14.1 – 14.4 GB）** |
 | **二级 `compact`** | `HEVC 10-bit`（`2.8M / max 4.2M`） | `2.76 Mbps` | **`93.74` / `88.15`** | **`~3.10 – 3.16 GB`** | **省 ~84%（约 16.0 GB）** |
 
+> 15 秒实拍三框并列对比（**左：原片 `19.15 GB` ｜ 中：一级 `balanced` ~`4.9 GB` · VMAF `96.11` ｜ 右：二级 `compact` ~`3.1 GB` · VMAF `93.74`**）：
+
+https://github.com/user-attachments/assets/c6f76147-b0c4-4b7b-ba8b-1959cd8be7b8
+
 ### 你应该怎么用？
 
 1. **直接复用独立 Skill 包**：`.agents/skills/115-video-compressor/` 是**完全自包含的独立技能包**（内置 `presets.json` 阈值配置与零依赖 `scripts/*.mjs` 策略模块），支持 **Claude Code / Cursor / Codex / Antigravity / OpenCode** 等主流 AI 工具直接发现，也可单独复制该文件夹到任意设备的全局 Skills 目录（如 `~/.agents/skills/` 或 `~/.claude/skills/`）独立使用。
