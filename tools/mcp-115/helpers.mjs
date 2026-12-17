@@ -152,6 +152,38 @@ function resolveMarkerCount(entry) {
   return entry?.marked ? 1 : 0
 }
 
+function buildActorGenderLookup(actorGenders = {}) {
+  const lookup = new Map()
+  if (!actorGenders || typeof actorGenders !== 'object')
+    return lookup
+  for (const [name, gender] of Object.entries(actorGenders)) {
+    if (gender !== 'female' && gender !== 'male')
+      continue
+    const key = normalizeActorKey(name)
+    if (key)
+      lookup.set(key, gender)
+  }
+  return lookup
+}
+
+function resolveActorGender(name, genderLookup, aliasMap) {
+  const key = normalizeActorKey(name)
+  if (!key)
+    return null
+  const direct = genderLookup.get(key)
+  if (direct)
+    return direct
+  const group = aliasMap.get(key)
+  if (group) {
+    for (const aliasKey of group) {
+      const aliasGender = genderLookup.get(aliasKey)
+      if (aliasGender)
+        return aliasGender
+    }
+  }
+  return null
+}
+
 /**
  * 按演员名（自动联动曾用名/合并关系 + 模糊匹配）查询已同步的影视库刮削索引
  */
@@ -233,7 +265,16 @@ export function queryLibraryByActor(index, { actor, limit = 100, minSizeMb = 0, 
  */
 export function searchLibraryIndex(
   index,
-  { keyword = '', genre = '', year, onlyStarred = false, onlyMarked = false, onlyFavoriteActors = false, limit = 100 } = {},
+  {
+    keyword = '',
+    genre = '',
+    year,
+    onlyStarred = false,
+    onlyMarked = false,
+    onlyFavoriteActors = false,
+    actorGender = 'all',
+    limit = 100,
+  } = {},
 ) {
   const entries = Array.isArray(index?.entries) ? index.entries : []
   const tokens = String(keyword ?? '')
@@ -243,9 +284,12 @@ export function searchLibraryIndex(
     .filter(Boolean)
   const genreQuery = String(genre ?? '').trim().toLowerCase()
   const targetYear = year !== undefined && year !== null && year !== '' ? Number(year) : null
+  const aliasMap = buildActorAliasMap(index?.actorAliases)
   const favoriteKeySet = onlyFavoriteActors
-    ? buildExpandedActorKeySet(index?.favoriteActors, buildActorAliasMap(index?.actorAliases))
+    ? buildExpandedActorKeySet(index?.favoriteActors, aliasMap)
     : null
+  const targetGender = actorGender === 'female' || actorGender === 'male' ? actorGender : 'all'
+  const genderLookup = targetGender !== 'all' ? buildActorGenderLookup(index?.actorGenders) : null
 
   const matchedEntries = []
   for (const entry of entries) {
@@ -260,6 +304,11 @@ export function searchLibraryIndex(
     if (favoriteKeySet) {
       const entryActors = Array.isArray(entry.actors) ? entry.actors : []
       if (!entryActors.some(a => favoriteKeySet.has(normalizeActorKey(a))))
+        continue
+    }
+    if (genderLookup) {
+      const entryActors = Array.isArray(entry.actors) ? entry.actors : []
+      if (!entryActors.some(a => resolveActorGender(a, genderLookup, aliasMap) === targetGender))
         continue
     }
 
@@ -311,6 +360,7 @@ export function listFavoriteActors(index) {
   const favorites = Array.from(new Set(rawFavorites.map(a => String(a ?? '').trim()).filter(Boolean)))
   const entries = Array.isArray(index?.entries) ? index.entries : []
   const aliasMap = buildActorAliasMap(index?.actorAliases)
+  const genderLookup = buildActorGenderLookup(index?.actorGenders)
 
   const items = favorites.map((name) => {
     const keySet = buildExpandedActorKeySet([name], aliasMap)
@@ -333,6 +383,7 @@ export function listFavoriteActors(index) {
 
     return {
       name,
+      gender: resolveActorGender(name, genderLookup, aliasMap),
       entryCount,
       markedCount,
       totalSizeBytes,

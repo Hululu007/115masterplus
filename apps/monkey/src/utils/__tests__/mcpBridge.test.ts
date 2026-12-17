@@ -206,7 +206,7 @@ describe('mcpBridge buildMcpProtocolLaunchUrl', () => {
 })
 
 describe('mcpBridge buildCompactLibraryIndexPayload', () => {
-  it('outputs deduplicated favoriteActors and per-entry markerCount', () => {
+  it('outputs deduplicated favoriteActors, per-entry markerCount, and actorGenders with override precedence', () => {
     const payload = buildCompactLibraryIndexPayload(
       [
         {
@@ -217,7 +217,11 @@ describe('mcpBridge buildCompactLibraryIndexPayload', () => {
           markerCount: 3,
           meta: {
             title: 'SSIS-001',
-            actors: [{ name: '三上悠亚' }],
+            actors: [
+              { name: '三上悠亚', sex: 1 },
+              { name: '吉村卓', sex: 0 },
+              { name: '未知演员', sex: 1 },
+            ],
             genres: ['单体作品'],
           },
           files: [{ fid: '1', cid: '2', pickCode: 'pc1', name: 'SSIS-001.mp4', size: 1024 }],
@@ -225,10 +229,16 @@ describe('mcpBridge buildCompactLibraryIndexPayload', () => {
       ],
       [{ id: 'm1', canonical: '三上悠亚', aliases: ['鬼头桃菜'], updatedAt: 1700000000 }],
       [' 三上悠亚 ', '三上悠亚', '明日花绮罗'],
+      { 未知演员: 0 },
     )
 
     expect(payload.favoriteActors).toEqual(['三上悠亚', '明日花绮罗'])
     expect(payload.entries[0].marked).toBe(true)
     expect(payload.entries[0].markerCount).toBe(3)
+    expect(payload.actorGenders).toEqual({
+      三上悠亚: 'female',
+      吉村卓: 'male',
+      未知演员: 'male',
+    })
   })
 })

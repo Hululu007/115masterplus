@@ -53,6 +53,22 @@ export function extractUidSlot(cookieOrUid) {
   return uidMatch?.[1] ?? null
 }
 
+/**
+ * 判断是否应保留本机已配置的独立扫码槽位（防止浏览器桥推送的网页 A1 Cookie 覆盖 R1/R2/I1 等独立槽位）
+ */
+export function shouldPreserveIndependentSlot(existingMeta, incomingCookie, force = false) {
+  if (force || !existingMeta?.hasCookie)
+    return false
+  const existingIsIndependent = Boolean(
+    (existingMeta.app && existingMeta.app !== 'web')
+    || (existingMeta.uidSlot && existingMeta.uidSlot !== 'A1'),
+  )
+  if (!existingIsIndependent)
+    return false
+  const incomingSlot = extractUidSlot(incomingCookie)
+  return incomingSlot === null || incomingSlot === 'A1'
+}
+
 /** 将 115 登录接口返回的 cookie 对象格式化为标准请求头字符串 */
 export function formatCookieObject(cookieObj) {
   if (!cookieObj || typeof cookieObj !== 'object')

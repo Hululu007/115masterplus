@@ -16,6 +16,7 @@ import {
   pollQrStatus,
   readSavedQrApp,
   requestQrToken,
+  shouldPreserveIndependentSlot,
   verifyCookie,
 } from '../qr-login.mjs'
 
@@ -247,5 +248,35 @@ describe('mcp-115 独立扫码登录', () => {
     finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }
+  })
+
+  it('shouldPreserveIndependentSlot 保护独立扫码槽位不被网页 A1 Cookie 覆盖', () => {
+    const a1Cookie = 'UID=10001_A1_1700000000; CID=c; SEID=s'
+    const r1Cookie = 'UID=10001_R1_1700000000; CID=c; SEID=s'
+
+    assert.equal(
+      shouldPreserveIndependentSlot({ hasCookie: true, app: 'alipaymini', uidSlot: 'R2' }, a1Cookie),
+      true,
+    )
+    assert.equal(
+      shouldPreserveIndependentSlot({ hasCookie: true, app: 'wechatmini', uidSlot: 'R1' }, a1Cookie),
+      true,
+    )
+    assert.equal(
+      shouldPreserveIndependentSlot({ hasCookie: true, app: 'alipaymini', uidSlot: 'R2' }, a1Cookie, true),
+      false,
+    )
+    assert.equal(
+      shouldPreserveIndependentSlot({ hasCookie: true, app: 'web', uidSlot: 'A1' }, a1Cookie),
+      false,
+    )
+    assert.equal(
+      shouldPreserveIndependentSlot({ hasCookie: false, app: null, uidSlot: null }, a1Cookie),
+      false,
+    )
+    assert.equal(
+      shouldPreserveIndependentSlot({ hasCookie: true, app: 'alipaymini', uidSlot: 'R2' }, r1Cookie),
+      false,
+    )
   })
 })

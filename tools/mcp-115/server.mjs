@@ -46,6 +46,7 @@ import {
   pollQrStatus,
   readSavedQrApp,
   requestQrToken,
+  shouldPreserveIndependentSlot,
   verifyCookie,
 } from './qr-login.mjs'
 
@@ -508,7 +509,7 @@ server.registerTool(
   'search_library_index',
   {
     title: 'Search synced 115master scraped library index',
-    description: '多关键词（空格分隔 AND 匹配）搜索 115master 同步过来的刮削索引，支持按题材、年份、星标、打点或收藏演员过滤。',
+    description: '多关键词（空格分隔 AND 匹配）搜索 115master 同步过来的刮削索引，支持按题材、年份、星标、打点、收藏演员或演员性别过滤。',
     inputSchema: {
       keyword: z.string().default('').describe('空格分隔的多关键词（匹配番号/标题/演员/题材/文件名）'),
       genre: z.string().default('').describe('题材关键词过滤'),
@@ -516,10 +517,11 @@ server.registerTool(
       only_starred: z.boolean().default(false).describe('仅看星标作品'),
       only_marked: z.boolean().default(false).describe('仅看有打点作品'),
       only_favorite_actors: z.boolean().default(false).describe('仅看收藏演员的作品（自动联动曾用名/合并别名）'),
+      actor_gender: z.enum(['all', 'female', 'male']).default('all').describe('按演员性别过滤（female=女演员，male=男演员）'),
       limit: z.number().int().min(1).max(500).default(100).describe('最大返回作品数'),
     },
   },
-  async ({ keyword, genre, year, only_starred, only_marked, only_favorite_actors, limit }) => {
+  async ({ keyword, genre, year, only_starred, only_marked, only_favorite_actors, actor_gender, limit }) => {
     const index = loadLibraryIndex()
     if (!index)
       throw new Error('尚未同步影视库刮削索引：请在 115master 设置中开启「本地 MCP 桥接」并点击同步。')
@@ -530,6 +532,7 @@ server.registerTool(
       onlyStarred: only_starred,
       onlyMarked: only_marked,
       onlyFavoriteActors: only_favorite_actors,
+      actorGender: actor_gender,
       limit,
     })
     return {
@@ -832,10 +835,19 @@ function handleBridge(req, res) {
           sendJson(400, { ok: false, error: 'library-index payload 必须包含 entries 数组' })
           return
         }
+        const actorGenders = {}
+        if (parsed.actorGenders && typeof parsed.actorGenders === 'object' && !Array.isArray(parsed.actorGenders)) {
+          for (const [k, v] of Object.entries(parsed.actorGenders)) {
+            const name = String(k ?? '').trim()
+            if (name && (v === 'female' || v === 'male'))
+              actorGenders[name] = v
+          }
+        }
         const payload = {
           version: Number(parsed.version) || 1,
           updatedAt: Number(parsed.updatedAt) || Date.now(),
           actorAliases: parsed.actorAliases && typeof parsed.actorAliases === 'object' ? parsed.actorAliases : {},
+          actorGenders,
           favoriteActors: Array.isArray(parsed.favoriteActors)
             ? Array.from(new Set(parsed.favoriteActors.map(a => String(a ?? '').trim()).filter(Boolean)))
             : [],
@@ -866,9 +878,20 @@ function handleBridge(req, res) {
   })
   req.on('end', () => {
     try {
-      const { cookie } = JSON.parse(body)
+      const { cookie, force } = JSON.parse(body)
       if (!cookie || !/UID=/.test(cookie) || !/CID=/.test(cookie) || !/SEID=/.test(cookie)) {
         sendJson(400, { ok: false, error: 'cookie 必须包含 UID/CID/SEID' })
+        return
+      }
+      const existingMeta = loadCookieMeta()
+      if (shouldPreserveIndependentSlot(existingMeta, cookie, Boolean(force))) {
+        sendJson(200, {
+          ok: true,
+          skipped: true,
+          preservedApp: existingMeta.app,
+          preservedUidSlot: existingMeta.uidSlot,
+          reason: '已保留独立扫码槽位，跳过网页 A1 Cookie 覆盖',
+        })
         return
       }
       saveCookie(cookie)

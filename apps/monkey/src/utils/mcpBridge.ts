@@ -39,10 +39,13 @@ export interface McpBridgeStatusResult {
   error?: string
 }
 
+export const ACTOR_GENDER_OVERRIDES_STORAGE_KEY = '115Master_library_actor_gender_overrides'
+
 export interface CompactLibraryIndexPayload {
   version: number
   updatedAt: number
   actorAliases: Record<string, string[]>
+  actorGenders: Record<string, 'female' | 'male'>
   favoriteActors: string[]
   entries: Array<{
     mediaKey: string
@@ -386,27 +389,105 @@ export async function pushCookieToMcpBridge(
   }
 }
 
-/** 将影视库条目、演员合并别名与收藏演员压缩为精简索引载荷 */
+function normalizeActorGenderKey(name: string): string {
+  return name.trim().replace(/\s+/g, '').toLowerCase()
+}
+
+function readActorGenderOverridesFromStorage(): Record<string, 0 | 1> {
+  if (typeof localStorage === 'undefined')
+    return {}
+  try {
+    const raw = localStorage.getItem(ACTOR_GENDER_OVERRIDES_STORAGE_KEY)
+    if (!raw)
+      return {}
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      return {}
+    const result: Record<string, 0 | 1> = {}
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const key = k.trim()
+      if (key && (v === 0 || v === 1))
+        result[key] = v
+    }
+    return result
+  }
+  catch {
+    return {}
+  }
+}
+
+/** 将影视库条目、演员合并别名、性别与收藏演员压缩为精简索引载荷 */
 export function buildCompactLibraryIndexPayload(
   entries: readonly LibraryEntry[],
   customActorMerges: readonly CustomActorMergeGroup[] = [],
   favoriteActors: readonly string[] = [],
+  actorGenderOverrides?: Record<string, 0 | 1>,
 ): CompactLibraryIndexPayload {
   const actorAliases: Record<string, string[]> = {}
+  const knownActorNames = new Set<string>()
   for (const group of customActorMerges) {
     const canonical = group.canonical?.trim()
     if (!canonical)
       continue
+    knownActorNames.add(canonical)
     const aliases = Array.from(new Set(group.aliases.map(a => a.trim()).filter(Boolean)))
+    for (const alias of aliases)
+      knownActorNames.add(alias)
     if (aliases.length > 0)
       actorAliases[canonical] = aliases
+  }
+
+  const normalizedFavorites = Array.from(new Set(favoriteActors.map(a => a.trim()).filter(Boolean)))
+  for (const fav of normalizedFavorites)
+    knownActorNames.add(fav)
+
+  const sexVotesByName = new Map<string, { female: number, male: number }>()
+  for (const entry of entries) {
+    for (const actor of entry.meta?.actors ?? []) {
+      const name = actor.name?.trim()
+      if (!name)
+        continue
+      knownActorNames.add(name)
+      if (actor.sex === 0 || actor.sex === 1) {
+        const votes = sexVotesByName.get(name) ?? { female: 0, male: 0 }
+        if (actor.sex === 1)
+          votes.female += 1
+        else
+          votes.male += 1
+        sexVotesByName.set(name, votes)
+      }
+    }
+  }
+
+  const actorGenders: Record<string, 'female' | 'male'> = {}
+  for (const [name, votes] of sexVotesByName.entries())
+    actorGenders[name] = votes.male > votes.female ? 'male' : 'female'
+
+  const overrides = actorGenderOverrides ?? readActorGenderOverridesFromStorage()
+  const overrideByNormalizedKey = new Map<string, 'female' | 'male'>()
+  for (const [rawKey, sex] of Object.entries(overrides)) {
+    if (sex !== 0 && sex !== 1)
+      continue
+    const gender: 'female' | 'male' = sex === 0 ? 'male' : 'female'
+    const normalizedKey = normalizeActorGenderKey(rawKey)
+    if (normalizedKey)
+      overrideByNormalizedKey.set(normalizedKey, gender)
+    if (rawKey.trim())
+      actorGenders[rawKey.trim()] = gender
+  }
+
+  for (const name of knownActorNames) {
+    const overridden = overrideByNormalizedKey.get(normalizeActorGenderKey(name))
+    if (overridden)
+      actorGenders[name] = overridden
   }
 
   return {
     version: 1,
     updatedAt: Date.now(),
     actorAliases,
-    favoriteActors: Array.from(new Set(favoriteActors.map(a => a.trim()).filter(Boolean))),
+    actorGenders,
+    favoriteActors: normalizedFavorites,
     entries: entries.map((entry) => {
       const markerCount = Math.max(0, Number(entry.markerCount) || 0)
       return {

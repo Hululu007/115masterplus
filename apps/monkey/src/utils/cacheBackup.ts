@@ -81,10 +81,24 @@ export interface CacheBackupStats {
 
 const FOLDER_PATH_STORAGE_KEY = '115Master_folder_path_cache_v1'
 const MAX_FOLDER_PATH_ENTRIES = 20000
+const ACTOR_GENDER_OVERRIDES_STORAGE_KEY = '115Master_library_actor_gender_overrides'
+
+function sanitizeActorGenderOverrides(raw: unknown): Record<string, 0 | 1> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    return {}
+  const result: Record<string, 0 | 1> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = k.trim()
+    if (key && (v === 0 || v === 1))
+      result[key] = v
+  }
+  return result
+}
 
 const LIBRARY_PREF_KEYS = [
   '115Master_library_hidden_actors',
   '115Master_library_favorite_actors',
+  ACTOR_GENDER_OVERRIDES_STORAGE_KEY,
   '115Master_library_actor_notes_v1',
   '115Master_library_media_notes_v1',
   '115Master_library_ad_max_duration_sec',
@@ -749,6 +763,18 @@ export async function importCacheBackup(
           const localList = localRaw ? sanitizeMediaPlaylists(JSON.parse(localRaw)) : []
           const incomingList = sanitizeMediaPlaylists(JSON.parse(value))
           localStorage.setItem(key, JSON.stringify(mergeMediaPlaylists(localList, incomingList)))
+        }
+        catch {
+          localStorage.setItem(key, value)
+        }
+        continue
+      }
+      if (mode === 'merge' && key === ACTOR_GENDER_OVERRIDES_STORAGE_KEY) {
+        try {
+          const localRaw = localStorage.getItem(key)
+          const localMap = sanitizeActorGenderOverrides(localRaw ? JSON.parse(localRaw) : null)
+          const incomingMap = sanitizeActorGenderOverrides(JSON.parse(value))
+          localStorage.setItem(key, JSON.stringify({ ...localMap, ...incomingMap }))
         }
         catch {
           localStorage.setItem(key, value)

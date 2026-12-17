@@ -67,6 +67,10 @@ describe('mcp-115 刮削索引查询', () => {
     actorAliases: {
       三上悠亚: ['鬼头桃菜'],
     },
+    actorGenders: {
+      三上悠亚: 'female',
+      吉村卓: 'male',
+    },
     favoriteActors: ['三上悠亚'],
     entries: [
       {
@@ -117,13 +121,22 @@ describe('mcp-115 刮削索引查询', () => {
     const res3 = searchLibraryIndex(sampleIndex, { onlyFavoriteActors: true })
     assert.equal(res3.totalEntries, 1)
     assert.equal(res3.entries[0].mediaKey, 'jav:SSIS-001')
+
+    const res4 = searchLibraryIndex(sampleIndex, { actorGender: 'male' })
+    assert.equal(res4.totalEntries, 1)
+    assert.equal(res4.entries[0].mediaKey, 'jav:SSIS-001')
+
+    const res5 = searchLibraryIndex(sampleIndex, { actorGender: 'female' })
+    assert.equal(res5.totalEntries, 1)
+    assert.equal(res5.entries[0].mediaKey, 'jav:SSIS-001')
   })
 
-  it('listFavoriteActors 统计收藏演员关联作品数（联动别名）与打点数', () => {
+  it('listFavoriteActors 统计收藏演员关联作品数（联动别名）、性别与打点数', () => {
     const res = listFavoriteActors(sampleIndex)
     assert.equal(res.totalFavoriteActors, 1)
     assert.deepEqual(res.favoriteActors[0], {
       name: '三上悠亚',
+      gender: 'female',
       entryCount: 1,
       markedCount: 1,
       totalSizeBytes: 2_500_000_000,
