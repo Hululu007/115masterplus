@@ -129,6 +129,29 @@ export function buildActorAliasMap(actorAliases = {}) {
   return aliasGroups
 }
 
+function buildExpandedActorKeySet(names = [], aliasMap = new Map()) {
+  const keys = new Set()
+  for (const name of Array.isArray(names) ? names : []) {
+    const key = normalizeActorKey(name)
+    if (!key)
+      continue
+    keys.add(key)
+    const group = aliasMap.get(key)
+    if (group) {
+      for (const aliasKey of group)
+        keys.add(aliasKey)
+    }
+  }
+  return keys
+}
+
+function resolveMarkerCount(entry) {
+  const count = Number(entry?.markerCount)
+  if (Number.isFinite(count) && count >= 0)
+    return Math.floor(count)
+  return entry?.marked ? 1 : 0
+}
+
 /**
  * 按演员名（自动联动曾用名/合并关系 + 模糊匹配）查询已同步的影视库刮削索引
  */
@@ -178,6 +201,9 @@ export function queryLibraryByActor(index, { actor, limit = 100, minSizeMb = 0, 
       kind: entry.kind ?? 'jav',
       year: entry.year ?? null,
       actors: entryActors,
+      starred: Boolean(entry.starred),
+      marked: Boolean(entry.marked),
+      markerCount: resolveMarkerCount(entry),
       files,
     })
   }
@@ -207,7 +233,7 @@ export function queryLibraryByActor(index, { actor, limit = 100, minSizeMb = 0, 
  */
 export function searchLibraryIndex(
   index,
-  { keyword = '', genre = '', year, onlyStarred = false, onlyMarked = false, limit = 100 } = {},
+  { keyword = '', genre = '', year, onlyStarred = false, onlyMarked = false, onlyFavoriteActors = false, limit = 100 } = {},
 ) {
   const entries = Array.isArray(index?.entries) ? index.entries : []
   const tokens = String(keyword ?? '')
@@ -217,6 +243,9 @@ export function searchLibraryIndex(
     .filter(Boolean)
   const genreQuery = String(genre ?? '').trim().toLowerCase()
   const targetYear = year !== undefined && year !== null && year !== '' ? Number(year) : null
+  const favoriteKeySet = onlyFavoriteActors
+    ? buildExpandedActorKeySet(index?.favoriteActors, buildActorAliasMap(index?.actorAliases))
+    : null
 
   const matchedEntries = []
   for (const entry of entries) {
@@ -228,6 +257,11 @@ export function searchLibraryIndex(
       continue
     if (targetYear && Number(entry.year) !== targetYear)
       continue
+    if (favoriteKeySet) {
+      const entryActors = Array.isArray(entry.actors) ? entry.actors : []
+      if (!entryActors.some(a => favoriteKeySet.has(normalizeActorKey(a))))
+        continue
+    }
 
     const genres = Array.isArray(entry.genres) ? entry.genres : []
     if (genreQuery && !genres.some(g => String(g).toLowerCase().includes(genreQuery)))
@@ -249,7 +283,10 @@ export function searchLibraryIndex(
         continue
     }
 
-    matchedEntries.push(entry)
+    matchedEntries.push({
+      ...entry,
+      markerCount: resolveMarkerCount(entry),
+    })
   }
 
   const maxItems = Math.max(1, Math.min(500, Number(limit) || 100))
@@ -263,5 +300,47 @@ export function searchLibraryIndex(
     returnedEntries: sliced.length,
     totalFiles,
     entries: sliced,
+  }
+}
+
+/**
+ * 列出已同步索引中的收藏演员及其关联作品数、打点数与总体积
+ */
+export function listFavoriteActors(index) {
+  const rawFavorites = Array.isArray(index?.favoriteActors) ? index.favoriteActors : []
+  const favorites = Array.from(new Set(rawFavorites.map(a => String(a ?? '').trim()).filter(Boolean)))
+  const entries = Array.isArray(index?.entries) ? index.entries : []
+  const aliasMap = buildActorAliasMap(index?.actorAliases)
+
+  const items = favorites.map((name) => {
+    const keySet = buildExpandedActorKeySet([name], aliasMap)
+    let entryCount = 0
+    let markedCount = 0
+    let totalSizeBytes = 0
+
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object')
+        continue
+      const entryActors = Array.isArray(entry.actors) ? entry.actors : []
+      if (!entryActors.some(a => keySet.has(normalizeActorKey(a))))
+        continue
+      entryCount += 1
+      if (entry.marked || resolveMarkerCount(entry) > 0)
+        markedCount += 1
+      for (const f of Array.isArray(entry.files) ? entry.files : [])
+        totalSizeBytes += Number(f?.size) || 0
+    }
+
+    return {
+      name,
+      entryCount,
+      markedCount,
+      totalSizeBytes,
+    }
+  })
+
+  return {
+    totalFavoriteActors: items.length,
+    favoriteActors: items,
   }
 }

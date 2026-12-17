@@ -16,6 +16,9 @@ const DurationOptions = {
   Long: 2000,
 }
 
+/** 快捷键进度细线持续时间 */
+const SEEK_INDICATOR_DURATION = 1200
+
 /**
  * HUD消息管理
  */
@@ -24,6 +27,10 @@ export function useHud(ctx: PlayerContext) {
   const currentMessage = shallowRef<HudMessage | null>(null)
   /** 超时ID */
   let timeoutId: number | null = null
+  /** 快捷键进度细线是否显示 */
+  const seekIndicatorVisible = shallowRef(false)
+  /** 快捷键进度细线超时ID */
+  let seekIndicatorTimeoutId: number | null = null
 
   /** 消息数组 - 计算属性，始终只包含当前消息（如果有） */
   const messages = computed(() => {
@@ -63,6 +70,19 @@ export function useHud(ctx: PlayerContext) {
     currentMessage.value = null
   }
 
+  /** 显示快捷键底部进度细线 */
+  const showSeekIndicator = (duration = SEEK_INDICATOR_DURATION) => {
+    if (seekIndicatorTimeoutId !== null) {
+      clearTimeout(seekIndicatorTimeoutId)
+      seekIndicatorTimeoutId = null
+    }
+    seekIndicatorVisible.value = true
+    seekIndicatorTimeoutId = window.setTimeout(() => {
+      seekIndicatorVisible.value = false
+      seekIndicatorTimeoutId = null
+    }, duration)
+  }
+
   /** 获取当前播放进度百分比 */
   const getCurrentProgressPercentage = () => {
     if (!ctx.playerCore.value)
@@ -85,6 +105,7 @@ export function useHud(ctx: PlayerContext) {
     const timeString = `${minutes}:${seconds.toString().padStart(2, '0')}`
 
     // 显示HUD
+    showSeekIndicator()
     show({
       title: digit === 0 ? '跳转到开头' : `跳转到 ${digit}0%`,
       icon: I.LOCATION_ON,
@@ -235,6 +256,7 @@ export function useHud(ctx: PlayerContext) {
     const icon = isForward ? I.FAST_FORWARD : I.FAST_REWIND
 
     // 创建消息并添加进度信息
+    showSeekIndicator()
     show({
       title,
       value: formatTime(ctx.playerCore.value?.currentTime || 0),
@@ -253,6 +275,7 @@ export function useHud(ctx: PlayerContext) {
     const rate = ctx.playbackRate.longPressRate
     /** 计算当前进度百分比 */
     const currentProgress = getCurrentProgressPercentage()
+    showSeekIndicator()
     show({
       title: `快速播放 ${rate.value}x`,
       icon: I.ROCKET_LAUNCH,
@@ -271,12 +294,18 @@ export function useHud(ctx: PlayerContext) {
       clearTimeout(timeoutId)
       timeoutId = null
     }
+    if (seekIndicatorTimeoutId !== null) {
+      clearTimeout(seekIndicatorTimeoutId)
+      seekIndicatorTimeoutId = null
+    }
   })
 
   return {
     messages,
+    seekIndicatorVisible,
     show,
     clear,
+    showSeekIndicator,
     showProgressJump,
     showFastJumpHud,
     showMute,

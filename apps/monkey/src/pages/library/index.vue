@@ -244,13 +244,18 @@ function scheduleMcpIndexSync() {
     mcpSyncTimer = null
     if (!userSettings.value.enableMcpBridge || store.entries.length === 0)
       return
-    const payload = buildCompactLibraryIndexPayload(store.entries, store.customActorMerges)
+    const payload = buildCompactLibraryIndexPayload(store.entries, store.customActorMerges, store.favoriteActorKeys)
     void pushLibraryIndexToMcpBridge(payload)
   }, 4000)
 }
 
 watch(
-  [() => userSettings.value.enableMcpBridge, () => store.entries.length, () => store.customActorMerges],
+  [
+    () => userSettings.value.enableMcpBridge,
+    () => store.entries.length,
+    () => store.customActorMerges,
+    () => store.favoriteActorKeys,
+  ],
   ([enabled]) => {
     if (enabled)
       scheduleMcpIndexSync()

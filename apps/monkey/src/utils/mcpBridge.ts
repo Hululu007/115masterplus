@@ -43,6 +43,7 @@ export interface CompactLibraryIndexPayload {
   version: number
   updatedAt: number
   actorAliases: Record<string, string[]>
+  favoriteActors: string[]
   entries: Array<{
     mediaKey: string
     externalId?: string
@@ -53,6 +54,7 @@ export interface CompactLibraryIndexPayload {
     genres: string[]
     starred: boolean
     marked: boolean
+    markerCount: number
     files: Array<{
       fid: string
       cid: string
@@ -384,10 +386,11 @@ export async function pushCookieToMcpBridge(
   }
 }
 
-/** 将影视库条目与演员合并别名压缩为精简索引载荷 */
+/** 将影视库条目、演员合并别名与收藏演员压缩为精简索引载荷 */
 export function buildCompactLibraryIndexPayload(
   entries: readonly LibraryEntry[],
   customActorMerges: readonly CustomActorMergeGroup[] = [],
+  favoriteActors: readonly string[] = [],
 ): CompactLibraryIndexPayload {
   const actorAliases: Record<string, string[]> = {}
   for (const group of customActorMerges) {
@@ -403,24 +406,29 @@ export function buildCompactLibraryIndexPayload(
     version: 1,
     updatedAt: Date.now(),
     actorAliases,
-    entries: entries.map(entry => ({
-      mediaKey: entry.mediaKey,
-      ...(entry.externalId ? { externalId: entry.externalId } : {}),
-      title: entry.meta?.title || entry.externalId || entry.files[0]?.name || entry.mediaKey,
-      kind: entry.kind,
-      ...(entry.meta?.year ? { year: entry.meta.year } : {}),
-      actors: (entry.meta?.actors ?? []).map(actor => actor.name).filter(Boolean),
-      genres: [...(entry.meta?.genres ?? [])],
-      starred: Boolean(entry.starred),
-      marked: entry.markerCount > 0,
-      files: entry.files.map(file => ({
-        fid: file.fid,
-        cid: file.cid,
-        pickCode: file.pickCode,
-        name: file.name,
-        size: file.size,
-      })),
-    })),
+    favoriteActors: Array.from(new Set(favoriteActors.map(a => a.trim()).filter(Boolean))),
+    entries: entries.map((entry) => {
+      const markerCount = Math.max(0, Number(entry.markerCount) || 0)
+      return {
+        mediaKey: entry.mediaKey,
+        ...(entry.externalId ? { externalId: entry.externalId } : {}),
+        title: entry.meta?.title || entry.externalId || entry.files[0]?.name || entry.mediaKey,
+        kind: entry.kind,
+        ...(entry.meta?.year ? { year: entry.meta.year } : {}),
+        actors: (entry.meta?.actors ?? []).map(actor => actor.name).filter(Boolean),
+        genres: [...(entry.meta?.genres ?? [])],
+        starred: Boolean(entry.starred),
+        marked: markerCount > 0,
+        markerCount,
+        files: entry.files.map(file => ({
+          fid: file.fid,
+          cid: file.cid,
+          pickCode: file.pickCode,
+          name: file.name,
+          size: file.size,
+        })),
+      }
+    }),
   }
 }
 

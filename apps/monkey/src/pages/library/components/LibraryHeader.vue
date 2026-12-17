@@ -65,8 +65,10 @@
           class="min-w-0 grow bg-transparent text-xs text-[#F4F4F5] outline-none placeholder:text-[#71717A]"
           :placeholder="isActors ? t('header.searchActorsPlaceholder') : t('header.searchLibraryPlaceholder')"
           @input="handleKeywordInput"
-          @focus="searchFocused = true"
-          @blur="searchFocused = false"
+          @focus="handleSearchFocus"
+          @blur="handleSearchBlur"
+          @keydown.enter="handleSearchEnter"
+          @keydown.escape="searchFocused = false"
           @keydown.tab="handleSearchTab"
         >
         <button
@@ -74,13 +76,13 @@
           type="button"
           class="shrink-0 text-[#71717A] hover:text-[#F4F4F5]"
           :aria-label="t('header.clearSearch')"
-          @click="store.filter.keyword = ''"
+          @click="clearSearchKeyword"
         >
           <Icon :name="I.CLOSE" class="text-sm" />
         </button>
-        <!-- 多演员合作搜索：条件标签 + 演员联想 -->
+        <!-- 多演员合作搜索：条件标签 + 演员联想 + 历史搜索候选 -->
         <div
-          v-if="searchFocused && !isCleanup && (actorSuggestions.length > 0 || keywordChips.length >= 2)"
+          v-if="searchFocused && !isCleanup && (historySuggestions.length > 0 || actorSuggestions.length > 0 || keywordChips.length >= 2)"
           class="absolute top-full left-0 z-30 mt-1.5 flex w-72 flex-col gap-2 rounded-xl border border-white/[0.08] bg-[#18181B]/95 p-2.5 shadow-xl backdrop-blur-md"
           @mousedown.prevent
         >
@@ -128,6 +130,41 @@
             >
               {{ t('header.saveCollabPlaylist') }}
             </button>
+          </div>
+          <div v-if="historySuggestions.length > 0" class="flex flex-col gap-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] text-[#71717A]">{{ t('header.searchHistory') }}</span>
+              <button
+                type="button"
+                class="text-[10px] text-[#71717A] transition-colors hover:text-[#E4E4E7]"
+                @click="searchHistory.clear()"
+              >
+                {{ t('header.clearSearchHistory') }}
+              </button>
+            </div>
+            <div
+              v-for="term in historySuggestions"
+              :key="term"
+              class="group flex items-center gap-1 rounded-lg transition-colors hover:bg-white/[0.08]"
+            >
+              <button
+                type="button"
+                class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left text-xs text-[#E4E4E7]"
+                :title="term"
+                @click="applySearchHistory(term)"
+              >
+                <Icon :name="I.HISTORY" class="shrink-0 text-xs text-[#71717A]" />
+                <span class="truncate">{{ term }}</span>
+              </button>
+              <button
+                type="button"
+                class="mr-1 shrink-0 rounded p-1 text-[#71717A] opacity-60 transition-opacity group-hover:opacity-100 hover:text-[#F4F4F5]"
+                :aria-label="t('common.remove', { name: term })"
+                @click.stop="searchHistory.remove(term)"
+              >
+                <Icon :name="I.CLOSE" class="text-[11px]" />
+              </button>
+            </div>
           </div>
         </div>
       </label>
@@ -361,7 +398,7 @@
 <script setup lang="ts">
 import type { LibraryBreadcrumbItem } from './breadcrumb'
 import { Button, Header, HeaderEnd, HeaderStart, Tooltip } from '@115master/ui'
-import { computed, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppDialog } from '@/app/dialog'
 import { useToast } from '@/components'
@@ -377,6 +414,7 @@ import { matchesActorText } from '@/utils/mediaIndex/libraryEntrySorting'
 import { getIndexFoldersByCategory } from '@/utils/userSettings'
 import { useActorFilter } from './actorFilter'
 import { buildLibraryBreadcrumbs, resolveDetailBreadcrumbLabel } from './breadcrumb'
+import { filterSearchHistory, shouldAutoRecordSearchTerm, useLibrarySearchHistory } from './searchHistory'
 import { resolveDriveLabelName } from './tagRail'
 import { WALL_PAGE_SIZE_OPTIONS } from './wallPagination'
 
@@ -509,6 +547,29 @@ function clearAllFilters() {
 }
 
 const searchFocused = shallowRef(false)
+const searchHistory = useLibrarySearchHistory()
+let recordHistoryTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearRecordHistoryTimer() {
+  if (recordHistoryTimer !== null) {
+    clearTimeout(recordHistoryTimer)
+    recordHistoryTimer = null
+  }
+}
+
+function commitSearchHistory(raw = store.filter.keyword) {
+  clearRecordHistoryTimer()
+  if (raw.trim())
+    searchHistory.add(raw)
+}
+
+onBeforeUnmount(() => {
+  clearRecordHistoryTimer()
+})
+
+const historySuggestions = computed(() =>
+  filterSearchHistory(searchHistory.history.value, store.filter.keyword),
+)
 
 /** 当前关键词的词元，及其命中的演员（取库内作品最多者），用于条件标签与合作统计 */
 const keywordChips = computed(() => {
@@ -584,7 +645,52 @@ function saveCollabPlaylist() {
   searchFocused.value = false
 }
 
+function handleSearchFocus() {
+  searchFocused.value = true
+}
+
+function handleSearchBlur() {
+  commitSearchHistory()
+  searchFocused.value = false
+}
+
+function handleSearchEnter() {
+  commitSearchHistory()
+  if (isDetail.value && store.filter.keyword.trim()) {
+    store.scrollTop = 0
+    void router.push(buildWallRoute())
+  }
+  searchFocused.value = false
+}
+
+function clearSearchKeyword() {
+  clearRecordHistoryTimer()
+  store.filter.keyword = ''
+  searchFocused.value = true
+}
+
+function applySearchHistory(term: string) {
+  clearRecordHistoryTimer()
+  store.filter.keyword = term
+  searchHistory.add(term)
+  if (isDetail.value) {
+    store.scrollTop = 0
+    void router.push(buildWallRoute())
+  }
+  searchFocused.value = false
+}
+
 function handleKeywordInput() {
+  searchFocused.value = true
+  clearRecordHistoryTimer()
+  if (shouldAutoRecordSearchTerm(store.filter.keyword)) {
+    const snapshot = store.filter.keyword
+    recordHistoryTimer = setTimeout(() => {
+      recordHistoryTimer = null
+      if (store.filter.keyword === snapshot && shouldAutoRecordSearchTerm(snapshot))
+        searchHistory.add(snapshot)
+    }, 1500)
+  }
   if (isDetail.value && store.filter.keyword.trim()) {
     store.scrollTop = 0
     void router.push(buildWallRoute())

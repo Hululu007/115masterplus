@@ -172,6 +172,8 @@ export const zhTW: Record<I18nKey, string> = {
   'header.searchLibraryPlaceholder': '番號 / 片名 / 演員 / 題材…',
   'header.searchLibraryHint': '空格分隔多個詞 = 同時滿足（交集），如「三上 無碼」「演員A 演員B」；演員名支援模糊比對',
   'header.clearSearch': '清空搜尋',
+  'header.searchHistory': '歷史搜尋',
+  'header.clearSearchHistory': '清空',
   'header.actorSuggestions': '演員聯想（Tab 補全第一項）',
   'header.searchChipsLabel': '搜尋條件（演員 = 綠色{collab}）',
   'header.collabCount': '，合作 {n} 部',

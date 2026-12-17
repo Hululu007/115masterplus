@@ -8,9 +8,11 @@ description: Operate and automate 115 Cloud Drive safely via mcp-115 MCP tools. 
 ## 1. 认证与多机 Cookie 规范
 
 - **先查状态再操作**：调用任何读写工具前，先调用 `get_cookie_status` 确认本机 Cookie 已就绪且本地桥服务正常。
-- **单机单 Cookie（严禁跨机拷贝）**：在每台运行 MCP 的机器上，可通过以下任一方式就地生成 `~/.115-mcp/config.json`（Windows 为 `%USERPROFILE%\.115-mcp\config.json`）：
-  1. 如已安装 115master 主插件：在偏好设置（U1 / U2 / 影视库均可打开）开启「**本地 MCP 桥接**」，会自动同步登录态与刮削索引（无需再装额外脚本）；
-  2. 独立机器/未装主插件：使用本机浏览器安装 `cookie-bridge.user.js` 并打开已登录的 `115.com`。
+- **未登录或失效时自动弹码续期**：一旦 `get_cookie_status` 返回 `configured: false` 或任意工具提示需要登录/登录态失效，**立即直接调用 `start_qr_login`**（桌面环境默认 `auto_open: true` 会自动弹出二维码图片窗口，并自动复用本机上次绑定的槽位 `app`，无需让用户手动敲命令），随后调用 `poll_qr_login` 等待用户手机扫码确认即可。
+- **单机单槽位（严禁跨机拷贝）**：在每台运行 MCP 的机器上，可通过以下任一方式就地生成 `~/.115-mcp/config.json`（Windows 为 `%USERPROFILE%\.115-mcp\config.json`）：
+  1. **独立终端扫码（推荐，免开浏览器且互不踢线）**：运行 `node tools/mcp-115/login.mjs --app <槽位>`（或由 AI 自动调用 `start_qr_login` + `poll_qr_login`）。桌面端会自动弹出二维码并记住本机槽位；为不同机器分配不同槽位（如日常浏览器用 `web`、Mac MCP 用 `alipaymini`、4090 MCP 用 `tv`），可同时在线互不顶号；
+  2. 如已安装 115master 主插件：在偏好设置（U1 / U2 / 影视库均可打开）开启「**本地 MCP 桥接**」，会自动同步登录态与刮削索引（无需再装额外脚本）；
+  3. 独立机器/未装主插件：使用本机浏览器安装 `cookie-bridge.user.js` 并打开已登录的 `115.com`。
   跨机复用 Cookie 易因出口环境或 `User-Agent` 不一致触发下载失败或互踢掉线。
 - **结合刮削语义整理网盘**：若已同步 115master 刮削索引（`library-index.json`），优先用 `query_library_by_actor`（自动匹配曾用名与合并演员）或 `search_library_index`（多关键词 AND + 星标/打点过滤）精确锁定 `fid`/`cid`/`pickCode`，再衔接 `create_folder` / `move_files` / `rename_files` / `trash_files` 执行整理。
 - **凭证安全铁律**：严禁在终端输出、日志或回复中打印 `Cookie` 明文，严禁将 `.env` 或 `config.json` 提交到版本库。

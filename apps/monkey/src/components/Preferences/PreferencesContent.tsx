@@ -20,9 +20,12 @@ import {
 import {
   downloadCacheArchiveFile,
   exportCacheArchive,
+  formatBackupFilename,
   importInspectedBackup,
   inspectBackupFile,
+  pickCacheArchiveSaveHandle,
   pruneOrphanScrapeCache,
+  saveCacheArchiveToHandle,
 } from '@/utils/cacheBackup'
 import {
   buildCompactLibraryIndexPayload,
@@ -247,7 +250,11 @@ const PreferencesContent = defineComponent({
         }
         const libStore = useMediaLibraryStore()
         await libStore.init()
-        const payload = buildCompactLibraryIndexPayload(libStore.entries, libStore.customActorMerges)
+        const payload = buildCompactLibraryIndexPayload(
+          libStore.entries,
+          libStore.customActorMerges,
+          libStore.favoriteActorKeys,
+        )
         const idxRes = await pushLibraryIndexToMcpBridge(payload, mcpBridgePort.value)
         const entryCount = idxRes.summary?.entryCount ?? payload.entries.length
         const actorCount = idxRes.summary?.actorCount ?? 0
@@ -375,8 +382,16 @@ const PreferencesContent = defineComponent({
       if (backupBusy.value)
         return
       backupBusy.value = true
-      backupStatus.value = { kind: 'info', text: t('pref.backup.preparing') }
+      const suggestedFilename = formatBackupFilename(Date.now(), '115bak')
       try {
+        /** 必须在进入异步打包前同步触发系统保存对话框，避免 Chromium 丢失用户手势激活 */
+        const pickResult = await pickCacheArchiveSaveHandle(suggestedFilename)
+        if (pickResult.status === 'cancelled') {
+          backupStatus.value = null
+          return
+        }
+
+        backupStatus.value = { kind: 'info', text: t('pref.backup.preparing') }
         const { blob, filename, sizeBytes, stats } = await exportCacheArchive({
           includeCustomMedia: exportIncludeCustomMedia.value,
           includePosterThumbs: exportIncludePosterThumbs.value,
@@ -384,7 +399,15 @@ const PreferencesContent = defineComponent({
             backupStatus.value = { kind: 'info', text }
           },
         })
-        downloadCacheArchiveFile(blob, filename)
+        let savedFilename = filename
+        if (pickResult.status === 'picked') {
+          backupStatus.value = { kind: 'info', text: '正在写入备份文件…' }
+          const saved = await saveCacheArchiveToHandle(pickResult.handle, blob, suggestedFilename)
+          savedFilename = saved.filename
+        }
+        else {
+          downloadCacheArchiveFile(blob, filename)
+        }
         const mediaParts: string[] = []
         if (stats.customCoverCount > 0 || stats.customAvatarCount > 0)
           mediaParts.push(`自定义媒体 ${stats.customCoverCount + stats.customAvatarCount}`)
@@ -393,7 +416,7 @@ const PreferencesContent = defineComponent({
         const mediaSuffix = mediaParts.length > 0 ? ` · ${mediaParts.join(' · ')}` : ''
         backupStatus.value = {
           kind: 'success',
-          text: `已导出 ${filename}：视频 ${stats.videoCount} · JAV ${stats.javMetaCount} · 院线 ${stats.cinemaMetaCount} · 目录 ${stats.folderPathCount}${mediaSuffix} (${format.fileSize(sizeBytes)})`,
+          text: `已导出 ${savedFilename}：视频 ${stats.videoCount} · JAV ${stats.javMetaCount} · 院线 ${stats.cinemaMetaCount} · 目录 ${stats.folderPathCount}${mediaSuffix} (${format.fileSize(sizeBytes)})`,
         }
       }
       catch (error) {
@@ -867,19 +890,19 @@ const PreferencesContent = defineComponent({
               onChange={handleImportBackup}
             />
             <div class="flex flex-col gap-1.5 text-xs">
-              <label class="text-base-content/90 flex cursor-pointer items-center gap-2">
+              <label class="text-base-content/90 flex cursor-pointer items-center gap-2 select-none">
                 <input
                   type="checkbox"
-                  class="checkbox checkbox-xs"
+                  class="checkbox checkbox-xs checkbox-primary shrink-0"
                   checked={exportIncludeCustomMedia.value}
                   onChange={event => exportIncludeCustomMedia.value = (event.target as HTMLInputElement).checked}
                 />
                 <span>{t('pref.backup.includeMedia')}</span>
               </label>
-              <label class="text-base-content/90 flex cursor-pointer items-center gap-2">
+              <label class="text-base-content/90 flex cursor-pointer items-center gap-2 select-none">
                 <input
                   type="checkbox"
-                  class="checkbox checkbox-xs"
+                  class="checkbox checkbox-xs checkbox-primary shrink-0"
                   checked={exportIncludePosterThumbs.value}
                   onChange={event => exportIncludePosterThumbs.value = (event.target as HTMLInputElement).checked}
                 />

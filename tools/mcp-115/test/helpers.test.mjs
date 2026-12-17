@@ -7,6 +7,7 @@ import {
   buildRenameForm,
   buildStarForm,
   buildTrashForm,
+  listFavoriteActors,
   queryLibraryByActor,
   searchLibraryIndex,
 } from '../helpers.mjs'
@@ -66,6 +67,7 @@ describe('mcp-115 刮削索引查询', () => {
     actorAliases: {
       三上悠亚: ['鬼头桃菜'],
     },
+    favoriteActors: ['三上悠亚'],
     entries: [
       {
         mediaKey: 'jav:SSIS-001',
@@ -76,7 +78,8 @@ describe('mcp-115 刮削索引查询', () => {
         actors: ['鬼头桃菜', '吉村卓'],
         genres: ['单体作品', '高画质'],
         starred: true,
-        marked: false,
+        marked: true,
+        markerCount: 4,
         files: [{ fid: '101', cid: '10', pickCode: 'pc101', name: 'SSIS-001.mp4', size: 2_500_000_000 }],
       },
       {
@@ -107,7 +110,23 @@ describe('mcp-115 刮削索引查询', () => {
     assert.equal(res1.entries[0].mediaKey, 'jav:SSIS-001')
 
     const res2 = searchLibraryIndex(sampleIndex, { onlyMarked: true })
-    assert.equal(res2.totalEntries, 1)
-    assert.equal(res2.entries[0].mediaKey, 'jav:ABP-002')
+    assert.equal(res2.totalEntries, 2)
+    assert.equal(res2.entries[0].markerCount, 4)
+    assert.equal(res2.entries[1].markerCount, 1)
+
+    const res3 = searchLibraryIndex(sampleIndex, { onlyFavoriteActors: true })
+    assert.equal(res3.totalEntries, 1)
+    assert.equal(res3.entries[0].mediaKey, 'jav:SSIS-001')
+  })
+
+  it('listFavoriteActors 统计收藏演员关联作品数（联动别名）与打点数', () => {
+    const res = listFavoriteActors(sampleIndex)
+    assert.equal(res.totalFavoriteActors, 1)
+    assert.deepEqual(res.favoriteActors[0], {
+      name: '三上悠亚',
+      entryCount: 1,
+      markedCount: 1,
+      totalSizeBytes: 2_500_000_000,
+    })
   })
 })

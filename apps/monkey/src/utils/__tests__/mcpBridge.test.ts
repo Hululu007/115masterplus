@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  buildCompactLibraryIndexPayload,
   buildMcpProtocolLaunchUrl,
   fetchReplacedMigrationsFromMcpBridge,
   pushCookieToMcpBridge,
@@ -201,5 +202,33 @@ describe('mcpBridge buildMcpProtocolLaunchUrl', () => {
     expect(buildMcpProtocolLaunchUrl()).toBe('mcp115://start?port=26315')
     expect(buildMcpProtocolLaunchUrl(27001)).toBe('mcp115://start?port=27001')
     expect(buildMcpProtocolLaunchUrl(80)).toBe('mcp115://start?port=26315')
+  })
+})
+
+describe('mcpBridge buildCompactLibraryIndexPayload', () => {
+  it('outputs deduplicated favoriteActors and per-entry markerCount', () => {
+    const payload = buildCompactLibraryIndexPayload(
+      [
+        {
+          mediaKey: 'jav:SSIS-001',
+          externalId: 'SSIS-001',
+          kind: 'jav',
+          starred: true,
+          markerCount: 3,
+          meta: {
+            title: 'SSIS-001',
+            actors: [{ name: '三上悠亚' }],
+            genres: ['单体作品'],
+          },
+          files: [{ fid: '1', cid: '2', pickCode: 'pc1', name: 'SSIS-001.mp4', size: 1024 }],
+        } as any,
+      ],
+      [{ id: 'm1', canonical: '三上悠亚', aliases: ['鬼头桃菜'], updatedAt: 1700000000 }],
+      [' 三上悠亚 ', '三上悠亚', '明日花绮罗'],
+    )
+
+    expect(payload.favoriteActors).toEqual(['三上悠亚', '明日花绮罗'])
+    expect(payload.entries[0].marked).toBe(true)
+    expect(payload.entries[0].markerCount).toBe(3)
   })
 })

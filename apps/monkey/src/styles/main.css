@@ -152,6 +152,41 @@
   border-color: var(--pref-border-strong);
 }
 
+/* 浅色/通用弹窗与抽屉复选框：明确描边与底色，避免未选中时与浅色卡片融为一体 */
+[data-ui-dialog] .checkbox,
+[data-ui-drawer] .checkbox,
+.preferences-solid-dialog .checkbox,
+.preferences-solid-drawer .checkbox {
+  border-radius: 0.25rem;
+  border-width: 1.5px;
+  border-style: solid;
+  border-color: #94a3b8;
+  background-color: #ffffff;
+  box-shadow: inset 0 1px 1px rgba(15, 23, 42, 0.06);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+[data-ui-dialog] .checkbox:hover:not(:checked):not(:disabled),
+[data-ui-drawer] .checkbox:hover:not(:checked):not(:disabled),
+.preferences-solid-dialog .checkbox:hover:not(:checked):not(:disabled),
+.preferences-solid-drawer .checkbox:hover:not(:checked):not(:disabled) {
+  border-color: var(--color-primary, #0b84ff);
+  background-color: color-mix(in oklab, var(--color-primary, #0b84ff) 8%, #ffffff);
+}
+
+[data-ui-dialog] .checkbox:checked,
+[data-ui-drawer] .checkbox:checked,
+.preferences-solid-dialog .checkbox:checked,
+.preferences-solid-drawer .checkbox:checked {
+  border-color: var(--color-primary, #0b84ff);
+  background-color: var(--color-primary, #0b84ff);
+  color: var(--color-primary-content, #ffffff);
+  box-shadow: none;
+}
+
 /* 全局暗色应用与弹窗（偏好设置 / 新建栏目 / 超级搜索）统一采用主题亮绿 + 无色复选框，去除 #0b84ff 蓝色 */
 #my-app[data-theme='dark'],
 [data-ui-dialog][data-theme='dark'],
@@ -168,9 +203,22 @@
 .preferences-solid-dialog[data-theme='dark'] .checkbox,
 .preferences-solid-drawer[data-theme='dark'] .checkbox {
   --input-color: #d4d4d8;
-  border-color: rgba(255, 255, 255, 0.24);
-  background-color: transparent;
+  border-radius: 0.25rem;
+  border-width: 1.5px;
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.42);
+  background-color: rgba(255, 255, 255, 0.06);
+  box-shadow: none;
   color: #09090b;
+}
+
+#my-app[data-theme='dark'] .checkbox:hover:not(:checked):not(:disabled),
+[data-ui-dialog][data-theme='dark'] .checkbox:hover:not(:checked):not(:disabled),
+[data-ui-drawer][data-theme='dark'] .checkbox:hover:not(:checked):not(:disabled),
+.preferences-solid-dialog[data-theme='dark'] .checkbox:hover:not(:checked):not(:disabled),
+.preferences-solid-drawer[data-theme='dark'] .checkbox:hover:not(:checked):not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.72);
+  background-color: rgba(255, 255, 255, 0.12);
 }
 
 #my-app[data-theme='dark'] .checkbox:checked,

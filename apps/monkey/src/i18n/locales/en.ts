@@ -172,6 +172,8 @@ export const en: Record<I18nKey, string> = {
   'header.searchLibraryPlaceholder': 'Code / title / actor / genre…',
   'header.searchLibraryHint': 'Separate words with spaces to match all (AND), e.g. "Mikami uncensored" or "ActorA ActorB"; actor names are fuzzy-matched',
   'header.clearSearch': 'Clear search',
+  'header.searchHistory': 'Recent searches',
+  'header.clearSearchHistory': 'Clear',
   'header.actorSuggestions': 'Actor suggestions (Tab to complete)',
   'header.searchChipsLabel': 'Tokens (green = actor{collab})',
   'header.collabCount': ', {n} co-star works',

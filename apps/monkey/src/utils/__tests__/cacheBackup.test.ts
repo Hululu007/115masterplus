@@ -59,6 +59,8 @@ const {
   mergeMarkerDocs,
   mergeVideoIndexSnapshots,
   parseCacheBackup,
+  pickCacheArchiveSaveHandle,
+  saveCacheArchiveToHandle,
   summarizeCacheBackup,
 } = await import('../cacheBackup')
 
@@ -296,5 +298,71 @@ describe('cacheBackup', () => {
     finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('pickCacheArchiveSaveHandle handles picked, AbortError cancelled, missing API, and SecurityError', async () => {
+    const mockHandle = {
+      name: 'custom-backup.115bak',
+      createWritable: vi.fn(),
+    }
+    const showSaveFilePicker = vi.fn().mockResolvedValue(mockHandle)
+    const picked = await pickCacheArchiveSaveHandle('default.115bak', { showSaveFilePicker })
+    expect(picked).toEqual({ status: 'picked', handle: mockHandle })
+    expect(showSaveFilePicker).toHaveBeenCalledWith({
+      suggestedName: 'default.115bak',
+      types: [
+        {
+          description: '115master 缓存备份归档 (.115bak)',
+          accept: { 'application/octet-stream': ['.115bak'] },
+        },
+      ],
+    })
+
+    const abortErr = Object.assign(new Error('User cancelled'), { name: 'AbortError' })
+    const cancelled = await pickCacheArchiveSaveHandle('default.115bak', {
+      showSaveFilePicker: vi.fn().mockRejectedValue(abortErr),
+    })
+    expect(cancelled).toEqual({ status: 'cancelled' })
+
+    const unsupportedMissing = await pickCacheArchiveSaveHandle('default.115bak', {})
+    expect(unsupportedMissing).toEqual({ status: 'unsupported' })
+
+    const secErr = Object.assign(new Error('Cross-origin blocked'), { name: 'SecurityError' })
+    const unsupportedSecurity = await pickCacheArchiveSaveHandle('default.115bak', {
+      showSaveFilePicker: vi.fn().mockRejectedValue(secErr),
+    })
+    expect(unsupportedSecurity).toEqual({ status: 'unsupported' })
+  })
+
+  it('saveCacheArchiveToHandle writes blob and aborts writable on error', async () => {
+    const write = vi.fn().mockResolvedValue(undefined)
+    const close = vi.fn().mockResolvedValue(undefined)
+    const abort = vi.fn().mockResolvedValue(undefined)
+    const blob = new Blob(['test-archive'], { type: 'application/octet-stream' })
+
+    const result = await saveCacheArchiveToHandle(
+      {
+        name: 'chosen.115bak',
+        createWritable: async () => ({ write, close, abort }),
+      },
+      blob,
+      'fallback.115bak',
+    )
+    expect(result).toEqual({ filename: 'chosen.115bak', sizeBytes: blob.size })
+    expect(write).toHaveBeenCalledWith(blob)
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(abort).not.toHaveBeenCalled()
+
+    const failWrite = vi.fn().mockRejectedValue(new Error('disk full'))
+    const failAbort = vi.fn().mockResolvedValue(undefined)
+    await expect(saveCacheArchiveToHandle(
+      {
+        name: 'chosen.115bak',
+        createWritable: async () => ({ write: failWrite, close, abort: failAbort }),
+      },
+      blob,
+      'fallback.115bak',
+    )).rejects.toThrow('disk full')
+    expect(failAbort).toHaveBeenCalledTimes(1)
   })
 })

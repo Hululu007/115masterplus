@@ -6,6 +6,7 @@
   "description": "115 网盘本地 MCP 服务器（stdio）+ Cookie 推送桥",
   "scripts": {
     "start": "node server.mjs",
+    "login": "node login.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

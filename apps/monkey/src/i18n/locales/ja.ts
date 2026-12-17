@@ -172,6 +172,8 @@ export const ja: Record<I18nKey, string> = {
   'header.searchLibraryPlaceholder': '品番 / タイトル / 俳優 / ジャンル…',
   'header.searchLibraryHint': 'スペース区切り＝すべて満たす（AND）。例:「三上 無碼」「俳優A 俳優B」。俳優名はあいまい一致',
   'header.clearSearch': '検索をクリア',
+  'header.searchHistory': '検索履歴',
+  'header.clearSearchHistory': 'クリア',
   'header.actorSuggestions': '俳優候補（Tab で先頭を補完）',
   'header.searchChipsLabel': '検索条件（緑 = 俳優{collab}）',
   'header.collabCount': '・共演 {n} 作品',

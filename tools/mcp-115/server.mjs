@@ -30,9 +30,24 @@ import {
   buildRenameForm,
   buildStarForm,
   buildTrashForm,
+  listFavoriteActors,
   queryLibraryByActor,
   searchLibraryIndex,
 } from './helpers.mjs'
+import {
+  DEFAULT_QR_APP,
+  SUPPORTED_QR_APPS,
+  canAutoOpenGui,
+  exchangeQrCodeForCookie,
+  extractUidSlot,
+  fetchTerminalQr,
+  normalizeQrApp,
+  openQrImageInViewer,
+  pollQrStatus,
+  readSavedQrApp,
+  requestQrToken,
+  verifyCookie,
+} from './qr-login.mjs'
 
 const CONFIG_PATH = process.env.MCP_115_CONFIG
   ?? path.join(os.homedir(), '.115-mcp', 'config.json')
@@ -85,9 +100,48 @@ function loadCookie() {
   }
 }
 
-function saveCookie(cookie) {
+function loadCookieMeta() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))
+    const cookie = String(raw.cookie ?? '').trim()
+    if (!cookie)
+      return { hasCookie: false, app: null, uidSlot: null, updatedAt: null }
+    return {
+      hasCookie: true,
+      app: raw.app ? String(raw.app) : null,
+      uidSlot: raw.uidSlot ? String(raw.uidSlot) : extractUidSlot(cookie),
+      updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : null,
+    }
+  }
+  catch {
+    return { hasCookie: false, app: null, uidSlot: null, updatedAt: null }
+  }
+}
+
+function saveCookie(cookie, meta = {}) {
   fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true })
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify({ cookie }, null, 2), 'utf8')
+  const uidSlot = meta.uidSlot ?? extractUidSlot(cookie)
+  const payload = {
+    cookie,
+    ...(meta.app ? { app: meta.app } : {}),
+    ...(uidSlot ? { uidSlot } : {}),
+    updatedAt: Date.now(),
+  }
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 })
+}
+
+let lastBridgePollAt = 0
+
+function isBrowserBridgeActive() {
+  return Date.now() - lastBridgePollAt <= 25_000
+}
+
+function assertCookieOrBridge(cookie) {
+  if (!cookie && !isBrowserBridgeActive()) {
+    throw new Error(
+      '未配置 115 Cookie（且未检测到浏览器桥接）。请立即调用 start_qr_login 自动弹出扫码登录二维码，再调用 poll_qr_login 完成登录。',
+    )
+  }
 }
 
 async function call115(params) {
@@ -97,9 +151,10 @@ async function call115(params) {
       url.searchParams.set(k, String(v))
   }
   const cookie = loadCookie()
+  assertCookieOrBridge(cookie)
   const data = cookie ? await directFetch(url, cookie) : await proxyFetchJson(url.href)
   if (!data.state) {
-    throw new Error(`115 API 返回失败（可能是登录态失效，请重新推送 Cookie）: ${JSON.stringify({
+    throw new Error(`115 API 返回失败（可能是登录态失效，请调用 start_qr_login 自动弹出登录二维码重新授权）: ${JSON.stringify({
       state: data.state,
       error: data.error ?? data.message ?? null,
       noLogin: data.noLogin ?? null,
@@ -117,11 +172,12 @@ async function call115Post(endpoint, formFields) {
   }
   const body = form.toString()
   const cookie = loadCookie()
+  assertCookieOrBridge(cookie)
   const data = cookie
     ? await directFetch(url, cookie, { method: 'POST', body })
     : await proxyFetchJson(url.href, { method: 'POST', body })
   if (!data.state) {
-    throw new Error(`115 API 返回失败: ${JSON.stringify({
+    throw new Error(`115 API 返回失败（如为登录态失效请调用 start_qr_login 自动弹出登录二维码重新授权）: ${JSON.stringify({
       state: data.state,
       errno: data.errno ?? null,
       error: data.error ?? data.message ?? null,
@@ -229,16 +285,156 @@ server.registerTool(
     inputSchema: {},
   },
   async () => {
-    const ok = loadCookie() !== null
+    const meta = loadCookieMeta()
     return {
       content: [{
         type: 'text',
         text: JSON.stringify({
-          configured: ok,
+          configured: meta.hasCookie,
+          app: meta.app,
+          uidSlot: meta.uidSlot,
+          updatedAt: meta.updatedAt,
           configPath: CONFIG_PATH,
           bridgePort: BRIDGE_PORT,
           libraryIndex: getLibraryIndexSummary(),
         }),
+      }],
+    }
+  },
+)
+
+const qrSessions = new Map()
+const QR_SESSION_TTL_MS = 10 * 60 * 1000
+
+function pruneQrSessions() {
+  const cutoff = Date.now() - QR_SESSION_TTL_MS
+  for (const [id, session] of qrSessions.entries()) {
+    if (session.createdAt < cutoff)
+      qrSessions.delete(id)
+  }
+}
+
+server.registerTool(
+  'start_qr_login',
+  {
+    title: 'Start 115 QR-code login for an independent client slot',
+    description:
+      '发起 115 独立客户端槽位扫码登录（无需打开浏览器）。桌面环境默认自动弹出二维码图片窗口，并自动复用本机上次绑定的槽位（不同机器绑定不同 app，如 Mac 用 alipaymini、4090 用 tv，日常浏览器保留 web，互不踢线）。',
+    inputSchema: {
+      app: z
+        .enum(SUPPORTED_QR_APPS)
+        .optional()
+        .describe('独立客户端槽位；留空时自动复用本机上次绑定的槽位（首次默认 tv；建议 Mac 用 alipaymini、4090 用 tv）'),
+      auto_open: z
+        .boolean()
+        .default(true)
+        .describe('是否自动在桌面弹出二维码图片窗口（默认 true；SSH/无头环境自动跳过）'),
+    },
+  },
+  async ({ app, auto_open }) => {
+    pruneQrSessions()
+    const targetApp = app
+      ? normalizeQrApp(app)
+      : (readSavedQrApp(CONFIG_PATH) ?? DEFAULT_QR_APP)
+    const token = await requestQrToken()
+    const [terminalQr, openRes] = await Promise.all([
+      fetchTerminalQr(token.qrImageUrl),
+      auto_open && canAutoOpenGui()
+        ? openQrImageInViewer(token.qrImageUrl)
+        : Promise.resolve({ opened: false, imagePath: null, error: null }),
+    ])
+    const sessionId = crypto.randomUUID()
+    qrSessions.set(sessionId, {
+      token,
+      app: targetApp,
+      createdAt: Date.now(),
+    })
+
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          session_id: sessionId,
+          app: targetApp,
+          auto_opened: openRes.opened,
+          qr_image_path: openRes.imagePath,
+          qr_image_url: token.qrImageUrl,
+          qrcode_content: token.qrcode,
+          terminal_qr: terminalQr,
+          tip: openRes.opened
+            ? `已自动弹出二维码窗口（绑定槽位：${targetApp}），请用手机 115 App 扫码并确认，随后调用 poll_qr_login 轮询结果。`
+            : `请用手机 115 App 扫描二维码并确认（绑定槽位：${targetApp}），随后调用 poll_qr_login 轮询结果。`,
+        }, null, 2),
+      }],
+    }
+  },
+)
+
+server.registerTool(
+  'poll_qr_login',
+  {
+    title: 'Poll 115 QR-code login status and save Cookie',
+    description: '轮询 start_qr_login 创建的扫码会话；确认后自动换取独立槽位 Cookie 并写入本机 ~/.115-mcp/config.json（不返回 Cookie 明文）。',
+    inputSchema: {
+      session_id: z.string().min(1).describe('start_qr_login 返回的 session_id'),
+      wait_seconds: z.number().int().min(1).max(60).default(25).describe('本次最多等待秒数'),
+    },
+  },
+  async ({ session_id, wait_seconds }) => {
+    pruneQrSessions()
+    const session = qrSessions.get(session_id)
+    if (!session)
+      throw new Error('扫码会话不存在或已过期，请重新调用 start_qr_login')
+
+    const deadline = Date.now() + wait_seconds * 1000
+    let lastStatus = { state: 'waiting', rawStatus: 0, message: '' }
+
+    while (Date.now() < deadline) {
+      lastStatus = await pollQrStatus(session.token)
+      if (lastStatus.state === 'confirmed') {
+        const { cookie, app, uidSlot } = await exchangeQrCodeForCookie(session.token.uid, session.app)
+        saveCookie(cookie, { app, uidSlot })
+        const check = await verifyCookie(cookie)
+        qrSessions.delete(session_id)
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              status: 'logged_in',
+              app,
+              uidSlot,
+              savedTo: CONFIG_PATH,
+              verified: check.ok,
+              verifyError: check.error,
+            }, null, 2),
+          }],
+        }
+      }
+      if (lastStatus.state === 'expired') {
+        qrSessions.delete(session_id)
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              status: 'expired',
+              message: lastStatus.message || '二维码已过期，请重新调用 start_qr_login',
+            }, null, 2),
+          }],
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 1200))
+    }
+
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          status: lastStatus.state,
+          app: session.app,
+          message: lastStatus.state === 'scanned'
+            ? '已扫码，请在手机 115 App 点击确认后再次调用 poll_qr_login'
+            : '等待扫码中，可继续调用 poll_qr_login',
+        }, null, 2),
       }],
     }
   },
@@ -261,7 +457,14 @@ function saveLibraryIndex(payload) {
 function getLibraryIndexSummary() {
   const index = loadLibraryIndex()
   if (!index || !Array.isArray(index.entries)) {
-    return { loaded: false, path: LIBRARY_INDEX_PATH, entryCount: 0, actorCount: 0, updatedAt: null }
+    return {
+      loaded: false,
+      path: LIBRARY_INDEX_PATH,
+      entryCount: 0,
+      actorCount: 0,
+      favoriteActorCount: 0,
+      updatedAt: null,
+    }
   }
   return {
     loaded: true,
@@ -270,6 +473,7 @@ function getLibraryIndexSummary() {
     actorCount: index.actorAliases && typeof index.actorAliases === 'object'
       ? Object.keys(index.actorAliases).length
       : 0,
+    favoriteActorCount: Array.isArray(index.favoriteActors) ? index.favoriteActors.length : 0,
     updatedAt: index.updatedAt ?? null,
   }
 }
@@ -304,17 +508,18 @@ server.registerTool(
   'search_library_index',
   {
     title: 'Search synced 115master scraped library index',
-    description: '多关键词（空格分隔 AND 匹配）搜索 115master 同步过来的刮削索引，支持按题材、年份、星标或打点过滤。',
+    description: '多关键词（空格分隔 AND 匹配）搜索 115master 同步过来的刮削索引，支持按题材、年份、星标、打点或收藏演员过滤。',
     inputSchema: {
       keyword: z.string().default('').describe('空格分隔的多关键词（匹配番号/标题/演员/题材/文件名）'),
       genre: z.string().default('').describe('题材关键词过滤'),
       year: z.number().int().optional().describe('年份过滤'),
       only_starred: z.boolean().default(false).describe('仅看星标作品'),
       only_marked: z.boolean().default(false).describe('仅看有打点作品'),
+      only_favorite_actors: z.boolean().default(false).describe('仅看收藏演员的作品（自动联动曾用名/合并别名）'),
       limit: z.number().int().min(1).max(500).default(100).describe('最大返回作品数'),
     },
   },
-  async ({ keyword, genre, year, only_starred, only_marked, limit }) => {
+  async ({ keyword, genre, year, only_starred, only_marked, only_favorite_actors, limit }) => {
     const index = loadLibraryIndex()
     if (!index)
       throw new Error('尚未同步影视库刮削索引：请在 115master 设置中开启「本地 MCP 桥接」并点击同步。')
@@ -324,12 +529,33 @@ server.registerTool(
       year,
       onlyStarred: only_starred,
       onlyMarked: only_marked,
+      onlyFavoriteActors: only_favorite_actors,
       limit,
     })
     return {
       content: [{
         type: 'text',
         text: JSON.stringify(result, null, 2),
+      }],
+    }
+  },
+)
+
+server.registerTool(
+  'list_favorite_actors',
+  {
+    title: 'List favorite actors from synced 115master library index',
+    description: '列出 115master 中已收藏的演员及其关联作品数、打点作品数与总体积（自动联动曾用名/合并别名）。',
+    inputSchema: {},
+  },
+  async () => {
+    const index = loadLibraryIndex()
+    if (!index)
+      throw new Error('尚未同步影视库刮削索引：请在 115master 设置中开启「本地 MCP 桥接」并点击同步。')
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify(listFavoriteActors(index), null, 2),
       }],
     }
   },
@@ -499,6 +725,7 @@ function handleBridge(req, res) {
 
   // 油猴脚本领取代理任务（长轮询：无任务时挂起，直到有任务或超时）
   if (req.method === 'GET' && req.url.startsWith('/task')) {
+    lastBridgePollAt = Date.now()
     const task = nextQueuedTask()
     if (task) {
       task.delivered = true
@@ -609,6 +836,9 @@ function handleBridge(req, res) {
           version: Number(parsed.version) || 1,
           updatedAt: Number(parsed.updatedAt) || Date.now(),
           actorAliases: parsed.actorAliases && typeof parsed.actorAliases === 'object' ? parsed.actorAliases : {},
+          favoriteActors: Array.isArray(parsed.favoriteActors)
+            ? Array.from(new Set(parsed.favoriteActors.map(a => String(a ?? '').trim()).filter(Boolean)))
+            : [],
           entries: parsed.entries,
         }
         saveLibraryIndex(payload)

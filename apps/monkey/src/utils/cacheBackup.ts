@@ -342,12 +342,88 @@ export async function exportCacheBackup(): Promise<{ payload: CacheBackupPayload
   }
 }
 
-function formatBackupFilename(timestamp: number, ext: 'json' | '115bak' = '115bak'): string {
+export function formatBackupFilename(timestamp: number, ext: 'json' | '115bak' = '115bak'): string {
   const d = new Date(timestamp)
   const pad = (n: number) => String(n).padStart(2, '0')
   const datePart = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
   const timePart = `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
   return `115master-cache-backup-${datePart}-${timePart}.${ext}`
+}
+
+export interface BackupSaveFileWritable {
+  write: (data: Blob) => Promise<void>
+  close: () => Promise<void>
+  abort?: () => Promise<void>
+}
+
+export interface BackupSaveFileHandle {
+  name?: string
+  createWritable: () => Promise<BackupSaveFileWritable>
+}
+
+export interface SaveFilePickerHost {
+  showSaveFilePicker?: (options?: {
+    suggestedName?: string
+    types?: Array<{
+      description?: string
+      accept: Record<string, string[]>
+    }>
+  }) => Promise<BackupSaveFileHandle>
+}
+
+export type PickSaveFileResult
+  = | { status: 'picked', handle: BackupSaveFileHandle }
+    | { status: 'cancelled' }
+    | { status: 'unsupported' }
+
+/** 在支持 File System Access API 的浏览器中弹出保存位置选择器；需在用户点击同步时机调用以保留手势激活 */
+export async function pickCacheArchiveSaveHandle(
+  suggestedName: string,
+  host?: SaveFilePickerHost,
+): Promise<PickSaveFileResult> {
+  const targetHost = host ?? (typeof window !== 'undefined' ? (window as unknown as SaveFilePickerHost) : undefined)
+  const showSaveFilePicker = targetHost?.showSaveFilePicker
+  if (typeof showSaveFilePicker !== 'function')
+    return { status: 'unsupported' }
+
+  try {
+    const handle = await showSaveFilePicker.call(targetHost, {
+      suggestedName,
+      types: [
+        {
+          description: '115master 缓存备份归档 (.115bak)',
+          accept: { 'application/octet-stream': ['.115bak'] },
+        },
+      ],
+    })
+    return { status: 'picked', handle }
+  }
+  catch (error) {
+    if (error && typeof error === 'object' && 'name' in error && (error as { name?: string }).name === 'AbortError')
+      return { status: 'cancelled' }
+    return { status: 'unsupported' }
+  }
+}
+
+/** 将 .115bak 归档写入用户选择的本地文件句柄 */
+export async function saveCacheArchiveToHandle(
+  handle: BackupSaveFileHandle,
+  blob: Blob,
+  fallbackFilename: string,
+): Promise<{ filename: string, sizeBytes: number }> {
+  const writable = await handle.createWritable()
+  try {
+    await writable.write(blob)
+    await writable.close()
+  }
+  catch (error) {
+    await writable.abort?.().catch(() => {})
+    throw error
+  }
+  return {
+    filename: handle.name || fallbackFilename,
+    sizeBytes: blob.size,
+  }
 }
 
 function triggerBlobDownload(blob: Blob, filename: string): { filename: string, sizeBytes: number } {

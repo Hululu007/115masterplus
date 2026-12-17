@@ -170,6 +170,8 @@ export const zhCN = {
   'header.searchLibraryPlaceholder': '番号 / 片名 / 演员 / 题材…',
   'header.searchLibraryHint': '空格分隔多个词 = 同时满足（交集），如「三上 无码」「演员A 演员B」；演员名支持模糊匹配',
   'header.clearSearch': '清空搜索',
+  'header.searchHistory': '历史搜索',
+  'header.clearSearchHistory': '清空',
   'header.actorSuggestions': '演员联想（Tab 补全第一项）',
   'header.searchChipsLabel': '搜索条件（演员 = 绿色{collab}）',
   'header.collabCount': '，合作 {n} 部',
