@@ -260,7 +260,7 @@
 
 ---
 
-## 本地 MCP 桥接与 AI 网盘整理指南 :id=mcp
+## 第 12 章：本地 MCP 桥接与 AI 网盘整理指南 :id=mcp
 
 `115master` 配套提供独立的本地 MCP 服务端 [`tools/mcp-115`](https://github.com/amasun/115master/tree/v2/tools/mcp-115)，让任意支持 MCP 的 AI 客户端（Claude Desktop、Cursor、Antigravity、Codex、DSH 等）既能直接操作 115 原生文件树，也能结合主插件的**刮削元数据（番号/演员/曾用名/题材）**对网盘进行语义级批量整理。
 
@@ -316,7 +316,7 @@ pnpm install
 
 ---
 
-## AI 智能压片 Skill（VMAF 视觉无损两级瘦身） :id=video-compressor
+## 第 13 章：AI 智能压片 Skill（VMAF 视觉无损两级瘦身） :id=video-compressor
 
 本仓库同时内置一套**完全独立、硬件无关**的压片 Agent Skill（[`.agents/skills/115-video-compressor/`](https://github.com/amasun/115master/tree/v2/.agents/skills/115-video-compressor)），自带 `presets.json` 阈值配置与零依赖 `scripts/*.mjs` 策略脚本，可直接让 **Claude Code / Cursor / Codex / Antigravity / OpenCode** 等主流 AI 工具指导并安全执行 115 网盘视频瘦身。
 
@@ -352,7 +352,7 @@ pnpm install
 
 ---
 
-## 第 12 章：常见问题与排障（FAQ） :id=ch12
+## 第 14 章：常见问题与排障（FAQ） :id=ch12
 
 | 现象 | 可能原因 | 处理办法 |
 | :--- | :--- | :--- |
