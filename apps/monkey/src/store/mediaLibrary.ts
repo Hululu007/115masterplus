@@ -9,6 +9,10 @@ import type {
   CreateManualCollectionInput,
   CustomActorMergeGroup,
   DuplicateGroup,
+  FolderDedupePolicy,
+  FolderLabelsMap,
+  FolderMetaRule,
+  FolderRulesMap,
   IndexedVideo,
   IndexProgress,
   LibraryEntry,
@@ -24,6 +28,8 @@ import type {
   ScrapeResult,
   UncensoredKind,
   UnifiedMediaMeta,
+  VideoMetaMap,
+  VideoMetaRecord,
   WatchHistoryRecord,
 } from '@/utils/mediaIndex'
 import type { ActorWorksCacheEntry } from '@/utils/superSearch'
@@ -69,6 +75,8 @@ import {
   deleteMediaPlaylistRecord,
   detectEntryUncensoredKind,
   dissolveManualCollectionRecord,
+  FOLDER_LABELS_STORAGE_KEY,
+  FOLDER_RULES_STORAGE_KEY,
   isAdLibraryEntry,
   isAdVideo,
   isHardJunkLibraryEntry,
@@ -85,6 +93,12 @@ import {
   normalizeAdMatchMode,
   parseCollectionMediaKey,
   parsePlaylistViewId,
+  pullVideoMetaFromFileDesc,
+  pushVideoMetaToFileDesc,
+  readFolderRuleFromDrive,
+  readStoredFolderLabels,
+  readStoredFolderRules,
+  readStoredVideoMetaMap,
   readWatchHistoryFromStorage,
   recordWatchHistoryToStorage,
   removeEntriesFromMediaPlaylist,
@@ -94,9 +108,12 @@ import {
   removeNonJunkFolders,
   removeWatchHistoryRecords,
   replaceNonJunkFolders,
+  resolveEffectiveFolderRule,
   resolveEffectiveNonJunkCids,
   sanitizeActorMergeGroups,
   sanitizeCollectionCustomMeta,
+  sanitizeFolderLabelsMap,
+  sanitizeFolderRulesMap,
   sanitizeManualAvBindings,
   sanitizeManualCollections,
   sanitizeManualEntryActorsMap,
@@ -105,14 +122,17 @@ import {
   sanitizeMediaPlaylists,
   sanitizeNonJunkWhitelist,
   sanitizeWatchHistory,
+  syncDriveFolderLabels,
   toggleMediaPlaylistPinned,
   UNGROUPED_COLLECTION_CIDS_STORAGE_KEY,
   updateManualCollectionRecord,
   updateMediaPlaylistRecord,
   upsertNonJunkFiles,
   upsertNonJunkFolders,
+  VIDEO_META_UPDATED_EVENT,
   WATCH_HISTORY_STORAGE_KEY,
   WATCH_HISTORY_UPDATED_EVENT,
+  writeFolderRuleToDrive,
   writeWatchHistoryToStorage,
 } from '@/utils/mediaIndex'
 import { goToPlayer } from '@/utils/route'
@@ -281,10 +301,65 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     Object.values(nonJunkWhitelist.value.folders).sort((a, b) => b.addedAt - a.addedAt),
   )
   const nonJunkFidSet = computed(() => new Set(Object.keys(nonJunkWhitelist.value.files)))
-  const directNonJunkCidSet = computed(() => new Set(Object.keys(nonJunkWhitelist.value.folders)))
+  const rawFolderLabels = useStorage<FolderLabelsMap>(FOLDER_LABELS_STORAGE_KEY, {})
+  const rawFolderRules = useStorage<FolderRulesMap>(FOLDER_RULES_STORAGE_KEY, {})
+  const folderLabels = computed(() => sanitizeFolderLabelsMap(rawFolderLabels.value))
+  const folderRules = computed(() => sanitizeFolderRulesMap(rawFolderRules.value))
+  const videoMetaMap = ref<VideoMetaMap>(readStoredVideoMetaMap())
+  if (typeof window !== 'undefined') {
+    useEventListener(window, VIDEO_META_UPDATED_EVENT, () => {
+      videoMetaMap.value = readStoredVideoMetaMap()
+    })
+  }
+  const dedupeProtectedFids = computed(() => {
+    const set = new Set<string>()
+    for (const [fid, meta] of Object.entries(videoMetaMap.value)) {
+      if (meta?.keep === true)
+        set.add(fid)
+    }
+    return set
+  })
+  const dedupeFolderPolicyByCid = computed(() => {
+    const map = new Map<string, FolderDedupePolicy>()
+    const rules = folderRules.value
+    if (Object.keys(rules).length === 0)
+      return map
+    void folderPathResolver.version.value
+    const cids = new Set<string>(Object.keys(rules))
+    for (const v of videos.value) {
+      if (v.cid && v.cid !== '0')
+        cids.add(v.cid)
+    }
+    const lookup = (id: string) => folderPathResolver.getCached(id) ?? undefined
+    for (const cid of cids) {
+      const effective = resolveEffectiveFolderRule(cid, rules, lookup)
+      if (effective.rule?.dedupe)
+        map.set(cid, effective.rule.dedupe)
+    }
+    return map
+  })
+  const directNonJunkCidSet = computed(() => {
+    const cids = new Set(Object.keys(nonJunkWhitelist.value.folders))
+    for (const [cid, rule] of Object.entries(folderRules.value)) {
+      if (rule.notJunk)
+        cids.add(cid)
+    }
+    return cids
+  })
   let prevEffectiveNonJunkCids = new Set<string>()
   const effectiveNonJunkCidSet = computed(() => {
-    const folders = nonJunkWhitelist.value.folders
+    const folders: typeof nonJunkWhitelist.value.folders = { ...nonJunkWhitelist.value.folders }
+    for (const [cid, rule] of Object.entries(folderRules.value)) {
+      if (rule.notJunk && !folders[cid]) {
+        const cached = folderPathResolver.getCached(cid)
+        folders[cid] = {
+          cid,
+          name: cached?.name || `目录 #${cid}`,
+          path: cached?.fullPath || '',
+          addedAt: rule.updatedAt || 0,
+        }
+      }
+    }
     if (Object.keys(folders).length === 0) {
       if (prevEffectiveNonJunkCids.size > 0)
         prevEffectiveNonJunkCids = new Set<string>()
@@ -513,6 +588,8 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
       manualCollections: manualCollections.value,
       folderNameLookup: (cid: string) => folderPathResolver.getCached(cid)?.name,
       folderPathLookup: (cid: string) => folderPathResolver.getCached(cid) ?? undefined,
+      folderLabels: folderLabels.value,
+      folderRules: folderRules.value,
     }
   }
 
@@ -2000,5 +2077,50 @@ export const useMediaLibraryStore = defineStore('mediaLibrary', () => {
     pickNonJunkFolders,
     openNonJunkWhitelistDialog,
     closeNonJunkWhitelistDialog,
+    folderLabels,
+    folderRules,
+    syncFolderLabels: async () => {
+      const res = await syncDriveFolderLabels()
+      rawFolderLabels.value = res.folderLabels
+      if (videos.value.length > 0)
+        rebuildEntries({ preserveDuplicates: true })
+      return res
+    },
+    saveFolderRule: async (cid: string, rule: FolderMetaRule | null) => {
+      const res = await writeFolderRuleToDrive(cid, rule)
+      rawFolderRules.value = readStoredFolderRules()
+      if (videos.value.length > 0)
+        rebuildEntries()
+      return res
+    },
+    refreshFolderRule: async (cid: string) => {
+      const res = await readFolderRuleFromDrive(cid)
+      rawFolderRules.value = readStoredFolderRules()
+      if (videos.value.length > 0)
+        rebuildEntries()
+      return res
+    },
+    reloadFolderMetaFromStorage: () => {
+      rawFolderLabels.value = readStoredFolderLabels()
+      rawFolderRules.value = readStoredFolderRules()
+      if (videos.value.length > 0)
+        rebuildEntries({ preserveDuplicates: true })
+    },
+    videoMetaMap,
+    dedupeProtectedFids,
+    dedupeFolderPolicyByCid,
+    updateVideoMeta: async (fid: string, patch: Partial<VideoMetaRecord>) => {
+      const res = await pushVideoMetaToFileDesc(fid, patch)
+      videoMetaMap.value = readStoredVideoMetaMap()
+      return res
+    },
+    refreshVideoMeta: async (fid: string) => {
+      const meta = await pullVideoMetaFromFileDesc(fid)
+      videoMetaMap.value = readStoredVideoMetaMap()
+      return meta
+    },
+    reloadVideoMetaFromStorage: () => {
+      videoMetaMap.value = readStoredVideoMetaMap()
+    },
   }
 })

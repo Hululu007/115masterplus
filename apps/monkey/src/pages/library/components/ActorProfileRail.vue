@@ -472,6 +472,12 @@ const profileSourceLabel = computed(() => {
       return '查看 AVBASE 演员主页'
     case 'minnano-av':
       return '查看 MINNANO-AV 演员主页'
+    case 'xslist':
+      return '查看 XSList 演员主页'
+    case 'javdb':
+      return '查看 JavDB 演员主页'
+    case 'wikipedia':
+      return '查看 Wikipedia 演员词条'
     default:
       return '查看 JavBus 演员主页'
   }

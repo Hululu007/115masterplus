@@ -142,6 +142,8 @@ export const I = {
   QA: 'ph:question-bold',
   STAR_FILL: 'ph:star-fill',
   STAR: 'ph:star-bold',
+  SHIELD: 'ph:shield-check-bold',
+  SHIELD_FILL: 'ph:shield-check-fill',
   HEART: 'ph:heart-bold',
   HEART_FILL: 'ph:heart-fill',
 

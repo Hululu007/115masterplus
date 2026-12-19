@@ -440,6 +440,8 @@ const effectiveGroups = computed(() =>
     preferNewest: store.dedupePreferNewest,
     excludedFids: store.nonJunkFidSet,
     excludedCids: store.effectiveNonJunkCidSet,
+    protectedFids: store.dedupeProtectedFids,
+    folderDedupePolicyByCid: store.dedupeFolderPolicyByCid,
   }),
 )
 
@@ -570,6 +572,8 @@ function smartSelectRedundant() {
       preferNewest: store.dedupePreferNewest,
       excludedFids: store.nonJunkFidSet,
       excludedCids: store.effectiveNonJunkCidSet,
+      protectedFids: store.dedupeProtectedFids,
+      folderDedupePolicyByCid: store.dedupeFolderPolicyByCid,
     },
   )
   selectedFids.value = fids

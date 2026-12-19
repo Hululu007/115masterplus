@@ -10,6 +10,7 @@ import {
   loadPresetsConfig,
 } from './probeEngine.mjs'
 import { checkFfprobeAvailable, probeRemoteVideo } from './remoteProbe.mjs'
+import { decodeVideoMetaFromDesc, encodeVideoMetaIntoDesc } from './videoDescMeta.mjs'
 
 function printHelp() {
   console.log(`115 视频两层预检与远程探测 CLI
@@ -28,6 +29,7 @@ function printHelp() {
   --preset <name>    导出任务清单时写入的压制预设名（默认读取 presets.json）
   --out <path>       将建议压制（encode）的任务导出为 JSON 清单（建议输出到 /tmp 或外部缓存目录）
   --json             以 JSON 格式输出探测结果摘要
+  --sync-desc        读写 115 文件备注 [115M:VIDEO:v1]：已标记压制（enc）直接跳过探测，探测成功后回写编码/分辨率/码率
   --cookie <str>     临时指定 115 Cookie（也可通过 COOKIE_115 / .env / ~/.115-mcp/config.json 提供）
   --ua <str>         临时指定 User-Agent
   -h, --help         显示帮助信息
@@ -119,6 +121,7 @@ async function main() {
       'preset': { type: 'string' },
       'out': { type: 'string' },
       'json': { type: 'boolean', default: false },
+      'sync-desc': { type: 'boolean', default: false },
       'cookie': { type: 'string' },
       'ua': { type: 'string' },
       'help': { type: 'boolean', short: 'h', default: false },
@@ -134,6 +137,7 @@ async function main() {
   const config = loadPresetsConfig()
   const filterConfig = config.filter
   const coarseOnly = Boolean(values['coarse-only'])
+  const syncDesc = Boolean(values['sync-desc'])
   const limit = Math.max(0, Number.parseInt(values.limit ?? '20', 10) || 0)
   const throttleMs = values.throttle !== undefined
     ? Math.max(0, Number.parseInt(values.throttle, 10) || 0)
@@ -147,7 +151,7 @@ async function main() {
   }
 
   let client = null
-  const needClient = !values.input || (!coarseOnly && !values.input) || Boolean(values.pickcode)
+  const needClient = !values.input || (!coarseOnly && !values.input) || Boolean(values.pickcode) || syncDesc
   if (needClient) {
     client = await createDrive115Client({
       cookie: values.cookie,
@@ -216,6 +220,28 @@ async function main() {
         process.stderr.write(`[${i + 1}/${targetCandidates.length}] 探测 ${video.name}...\n`)
 
       try {
+        let rawDesc = null
+        if (syncDesc && video.fid) {
+          try {
+            rawDesc = await client.getFileDesc(video.fid)
+            const existing = decodeVideoMetaFromDesc(rawDesc)
+            if (existing?.enc) {
+              results.push({
+                video,
+                coarse,
+                probe: null,
+                decision: { decision: 'skip', effectiveMbps: existing.br ?? null, reasonText: `备注已标记压制 (${existing.enc})` },
+              })
+              continue
+            }
+          }
+          catch (descError) {
+            rawDesc = null
+            if (!values.json)
+              process.stderr.write(`   ⚠️ 读取备注失败，继续探测：${descError instanceof Error ? descError.message : String(descError)}\n`)
+          }
+        }
+
         const directUrl = video._prefetchedUrl ?? (await client.getDirectDownloadUrl(video.pickCode)).url
         const probe = await probeRemoteVideo({
           url: directUrl,
@@ -228,6 +254,26 @@ async function main() {
         }
         const decision = evaluateProbeResult(effectiveVideo, probe, filterConfig)
         results.push({ video: effectiveVideo, coarse, probe, decision })
+
+        if (syncDesc && video.fid && rawDesc !== null) {
+          try {
+            const is10bit = /10le|10be|p010/i.test(probe.pixFmt ?? '')
+            const codec = probe.videoCodec ? `${probe.videoCodec}${is10bit ? '10' : ''}` : undefined
+            const shortSide = Math.min(probe.width || 0, probe.height || 0)
+            const res = shortSide > 0 ? `${shortSide}p` : undefined
+            const encoded = encodeVideoMetaIntoDesc(rawDesc, {
+              codec,
+              res,
+              br: decision.effectiveMbps ?? undefined,
+            })
+            if (!encoded.truncated && encoded.desc !== rawDesc)
+              await client.setFileDesc(video.fid, encoded.desc)
+          }
+          catch (descError) {
+            if (!values.json)
+              process.stderr.write(`   ⚠️ 回写备注失败：${descError instanceof Error ? descError.message : String(descError)}\n`)
+          }
+        }
       }
       catch (error) {
         results.push({

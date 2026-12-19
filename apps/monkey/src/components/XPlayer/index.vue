@@ -252,5 +252,11 @@ defineExpose({
   setMarkerEndAtCurrentTime: (id: string) => markers.setMarkerEndAtCurrentTime(id),
   clearMarkerEnd: (id: string) => markers.clearMarkerEnd(id),
   toggleSegmentOnlyMode: () => markers.toggleSegmentOnlyMode(),
+  rotate: transform.rotate,
+  flipX: transform.flipX,
+  flipY: transform.flipY,
+  setTransform: transform.setTransform,
+  getCurrentTime: () => playerCore.value?.currentTime ?? 0,
+  seek: (time: number) => playerCore.value?.seek(time),
 })
 </script>

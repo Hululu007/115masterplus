@@ -30,6 +30,7 @@ description: Operate and automate 115 Cloud Drive safely via mcp-115 MCP tools. 
 ## 3. 写操作安全护栏（铁律）
 
 - **只进回收站，绝不永久删除**：删除操作只能使用 `trash_files`（底层 `/rb/delete`）；严禁调用或暴露清空回收站/永久删除接口。
+- **用户主动要求清空回收站（`/rb/clean`）**：自动化流程默认只进回收站；若用户明确指令清空回收站，严禁在聊天中索要 6 位安全密钥。应先调用 `GET https://webapi.115.com/rb?aid=7&cid=0&offset=0&limit=1&source=&format=json` 核查当前条目数与体积，随后在 `/tmp/` 生成一次性 `.command` 脚本并用 `open -a Terminal` 唤起终端，由用户在本地以 `read -s` 隐藏输入 6 位密钥并通过 `stdin` 提交 `POST https://webapi.115.com/rb/clean`（表单 `password=<密钥>`），校验剩余条目归零后自动 `rm -f "$0"` 自毁。
 - **先 `dry_run` 预览后确认**：执行批量 `trash_files` / `move_files` / `rename_files` 前，先用 `dry_run: true` 输出影响清单、条目数、总体积及样本路径，向用户确认后再执行真实写入。
 - **按父目录分组与节流**：`trash_files` 必须按 `pid`（父目录 `cid`）分组提交，单批不超过 100 项，批次间保留短暂间隔以防风控；严禁对根目录 `0` 执行删除、移动或重命名。
 - **文件名合法性**：重命名或新建目录前先过滤 `/ \ \0` 等非法字符。

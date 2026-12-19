@@ -1,3 +1,5 @@
+import { encodeVideoMetaIntoDesc } from './videoDescMeta.mjs'
+
 /**
  * 从 115 /files 条目或账本条目中提取标签 ID、标签名与星标状态
  * @param {object} rawItem
@@ -59,9 +61,33 @@ export async function resolveLabelIds({ req, labelIds = [], labelNames = [] }) {
 }
 
 /**
- * 将原片的星标与网盘文字标签迁移到替换后的新 fid
+ * 读取指定 fid 的 115 文件备注原文
  */
-export async function migrateCloudMetadata({ req, newFid, starred = false, labelIds = [], labelNames = [] }) {
+export async function fetchFileDesc({ req, fid }) {
+  const target = String(fid ?? '').trim()
+  if (!target)
+    return ''
+  const resp = await req.get(`https://webapi.115.com/files/desc?file_id=${encodeURIComponent(target)}&compat=1&new_html=1&format=json`)
+  const json = await resp.json()
+  if (!json?.state)
+    throw new Error(`files/desc get failed: ${JSON.stringify(json)}`)
+  return String(json.desc ?? json.file_desc ?? '')
+}
+
+/**
+ * 将原片的星标、网盘文字标签与文件备注（含打点 / [115M:VIDEO:v1] / 用户手写）迁移到替换后的新 fid，
+ * 并可将压制履历（compressionMeta）合并写入新文件备注
+ */
+export async function migrateCloudMetadata({
+  req,
+  newFid,
+  oldFid,
+  sourceDesc,
+  compressionMeta,
+  starred = false,
+  labelIds = [],
+  labelNames = [],
+}) {
   const targetFid = String(newFid ?? '').trim()
   if (!targetFid)
     throw new Error('Missing newFid for cloud metadata migration')
@@ -89,9 +115,41 @@ export async function migrateCloudMetadata({ req, newFid, starred = false, label
       throw new Error(`files/edit failed: ${JSON.stringify(editJson)}`)
   }
 
+  const shouldMigrateDesc = Boolean(oldFid) || sourceDesc !== undefined || Boolean(compressionMeta)
+  if (!shouldMigrateDesc) {
+    return {
+      starredMigrated,
+      labelIdsMigrated: resolvedIds,
+    }
+  }
+
+  let baseDesc = typeof sourceDesc === 'string' ? sourceDesc : ''
+  if (sourceDesc === undefined && oldFid)
+    baseDesc = await fetchFileDesc({ req, fid: oldFid })
+
+  let finalDesc = baseDesc
+  if (compressionMeta && typeof compressionMeta === 'object') {
+    const encoded = encodeVideoMetaIntoDesc(baseDesc, compressionMeta)
+    if (!encoded.truncated)
+      finalDesc = encoded.desc
+  }
+
+  let descMigrated = false
+  if (finalDesc.trim()) {
+    const descBody = new URLSearchParams()
+    descBody.set('file_id', targetFid)
+    descBody.set('file_desc', finalDesc)
+    const descResp = await req.post('https://webapi.115.com/files/desc', { body: descBody.toString() })
+    const descJson = await descResp.json()
+    if (!descJson?.state)
+      throw new Error(`files/desc set failed: ${JSON.stringify(descJson)}`)
+    descMigrated = true
+  }
+
   return {
     starredMigrated,
     labelIdsMigrated: resolvedIds,
+    descMigrated,
   }
 }
 

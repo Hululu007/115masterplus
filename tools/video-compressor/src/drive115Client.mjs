@@ -357,6 +357,26 @@ export async function createDrive115Client(options = {}) {
     }
   }
 
+  /**
+   * 读取 115 文件 / 文件夹备注原文
+   */
+  async function getFileDesc(fileId) {
+    const res = await drive115.file.getFileDesc({ file_id: String(fileId) })
+    if (!res?.state)
+      throw new Error(`读取备注失败 fid=${fileId}`)
+    return String(res.desc ?? res.file_desc ?? '')
+  }
+
+  /**
+   * 写入 115 文件 / 文件夹备注原文
+   */
+  async function setFileDesc(fileId, fileDesc) {
+    const res = await drive115.file.setFileDesc({ file_id: String(fileId), file_desc: String(fileDesc ?? '') })
+    if (!res?.state)
+      throw new Error(`写入备注失败 fid=${fileId}`)
+    return true
+  }
+
   return {
     drive115,
     cookie,
@@ -364,5 +384,7 @@ export async function createDrive115Client(options = {}) {
     listVideos,
     listVideosByTime,
     getDirectDownloadUrl,
+    getFileDesc,
+    setFileDesc,
   }
 }

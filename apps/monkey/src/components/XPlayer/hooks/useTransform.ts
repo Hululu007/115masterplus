@@ -143,6 +143,18 @@ export function useTransform(_ctx: PlayerContext) {
     flipY.value = false
   }
 
+  /** 直接设置画面变换（用于恢复备注中记忆的旋转/翻转） */
+  const setTransform = (opts: { rotate?: number, flipX?: boolean, flipY?: boolean }) => {
+    if (typeof opts.rotate === 'number' && Number.isFinite(opts.rotate)) {
+      const snapped = Math.round(opts.rotate / ROTATE_ANGLE) * ROTATE_ANGLE
+      rotate.value = Math.max(-MAX_ROTATE_ANGLE, Math.min(MAX_ROTATE_ANGLE, snapped))
+    }
+    if (typeof opts.flipX === 'boolean')
+      flipX.value = opts.flipX
+    if (typeof opts.flipY === 'boolean')
+      flipY.value = opts.flipY
+  }
+
   /** 水平翻转 */
   const toggleFlipX = () => {
     flipX.value = !flipX.value
@@ -162,6 +174,7 @@ export function useTransform(_ctx: PlayerContext) {
     normal,
     toggleFlipX,
     toggleFlipY,
+    setTransform,
     isLeftDisabled,
     isRightDisabled,
     transformStyle: style,

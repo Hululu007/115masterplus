@@ -1,6 +1,7 @@
 import type { CreateDocMeta, Marker, MarkerDoc } from './types'
 import { markerStore } from '@/utils/cache/markerStore'
 import { appLogger } from '@/utils/logger'
+import { syncVideoMetaFromRawDesc } from '@/utils/mediaIndex/videoMeta'
 import { mergeDocs, visibleMarkers } from './core'
 
 const logger = appLogger.sub('MarkerDescSync')
@@ -9,7 +10,8 @@ export const MARKER_DESC_START = '[115M:MARKERS:v1]'
 export const MARKER_DESC_END = '[/115M]'
 export const MAX_FILE_DESC_LENGTH = 2000
 
-const MARKER_BLOCK_REGEX = /\[115M:MARKERS:v1\][\s\S]*?\[\/115M\]/
+const MARKER_BLOCK_REGEX = /\[115M:MARKERS:v1\][\s\S]*?\[\/115M\]/g
+const VIDEO_META_BLOCK_REGEX = /\[115M:VIDEO:v1\][\s\S]*?\[\/115M\]/g
 
 function sanitizeLabel(label?: string): string {
   if (!label)
@@ -96,7 +98,7 @@ export function encodeMarkersIntoDesc(
   maxLength = MAX_FILE_DESC_LENGTH,
 ): { desc: string, truncated: boolean } {
   const active = visibleMarkers(doc)
-  const stripped = originalDesc.replace(MARKER_BLOCK_REGEX, '').trim()
+  const stripped = originalDesc.replace(MARKER_BLOCK_REGEX, '').replace(/\n{3,}/g, '\n\n').trim()
 
   if (active.length === 0)
     return { desc: stripped, truncated: false }
@@ -127,6 +129,7 @@ export async function syncMarkersFromFileDesc(
     if (!res.state)
       return null
     const rawDesc = String(res.desc ?? res.file_desc ?? '')
+    syncVideoMetaFromRawDesc(fileId, rawDesc)
     const remoteDoc = decodeMarkersFromDesc(rawDesc, { ...meta, fileId })
     const localDoc = await markerStore.getDoc(meta.pickCode)
 
@@ -231,30 +234,35 @@ export async function pushMarkersToFileDesc(
   }
 }
 
-/** 从 115 原生文件备注中提取用户手写文本（自动剥离打点同步块） */
+/** 从 115 原生文件备注中提取用户手写文本（自动剥离打点同步块与视频元数据块） */
 export function extractUserNoteFromDesc(desc: string): string {
   if (!desc)
     return ''
-  return desc.replace(MARKER_BLOCK_REGEX, '').trim()
+  return desc
+    .replace(MARKER_BLOCK_REGEX, '')
+    .replace(VIDEO_META_BLOCK_REGEX, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
 
-/** 将用户备注写入 115 原生文件备注，同时无损保留已有打点同步块 */
+/** 将用户备注写入 115 原生文件备注，同时无损保留已有打点同步块与视频元数据块 */
 export function encodeUserNoteIntoDesc(
   originalDesc: string,
   userNote: string,
   maxLength = MAX_FILE_DESC_LENGTH,
 ): { desc: string, truncated: boolean } {
   const trimmedNote = userNote.trim()
-  const markerMatch = originalDesc.match(MARKER_BLOCK_REGEX)
-  const markerBlock = markerMatch ? markerMatch[0].trim() : ''
+  const markerBlocks = originalDesc.match(MARKER_BLOCK_REGEX)?.map(b => b.trim()).filter(Boolean) ?? []
+  const videoBlocks = originalDesc.match(VIDEO_META_BLOCK_REGEX)?.map(b => b.trim()).filter(Boolean) ?? []
+  const preservedBlocks = [...markerBlocks, ...videoBlocks].join('\n\n')
 
   let combined = ''
-  if (trimmedNote && markerBlock)
-    combined = `${trimmedNote}\n\n${markerBlock}`
+  if (trimmedNote && preservedBlocks)
+    combined = `${trimmedNote}\n\n${preservedBlocks}`
   else if (trimmedNote)
     combined = trimmedNote
   else
-    combined = markerBlock
+    combined = preservedBlocks
 
   if (combined.length > maxLength)
     return { desc: originalDesc, truncated: true }

@@ -1,3 +1,4 @@
+import type { FolderDedupePolicy } from './folderMeta'
 import type { IndexedVideo, LibraryFileItem } from './types'
 import type { MarkerDoc } from '@/utils/markers/types'
 import { normalizeAvNumber } from '@/utils/jav/avNumber'
@@ -35,7 +36,7 @@ export function isExplicitAdDuplicateGroup(
   group: Pick<DuplicateGroup, 'kind'> & {
     files: ReadonlyArray<Pick<IndexedVideo, 'name' | 'starred'> & Partial<Pick<IndexedVideo, 'fid' | 'cid'>>>
   },
-  options?: Pick<DedupeKeepOptions, 'excludedFids' | 'excludedCids'>,
+  options?: Pick<DedupeKeepOptions, 'excludedFids' | 'excludedCids' | 'protectedFids' | 'folderDedupePolicyByCid'>,
 ): boolean {
   if (group.kind !== 'sha1' || group.files.length === 0)
     return false
@@ -43,7 +44,9 @@ export function isExplicitAdDuplicateGroup(
     file.starred
     || DISC_IMAGE_EXT_RE.test(file.name.trim())
     || Boolean(file.fid && options?.excludedFids?.has(file.fid))
-    || Boolean(file.cid && options?.excludedCids?.has(file.cid)),
+    || Boolean(file.cid && options?.excludedCids?.has(file.cid))
+    || Boolean(file.fid && options?.protectedFids?.has(file.fid))
+    || Boolean(file.cid && options?.folderDedupePolicyByCid?.get(file.cid) === 'protect'),
   )) {
     return false
   }
@@ -332,6 +335,32 @@ export interface DedupeKeepOptions {
   excludedFids?: ReadonlySet<string>
   /** 手动标记为非垃圾的目录 cid 白名单 */
   excludedCids?: ReadonlySet<string>
+  /** 视频备注 `keep=1` 铁保 fid 集合（永不自动勾选删除） */
+  protectedFids?: ReadonlySet<string>
+  /** 文件夹备注 `dedupe` 策略映射（key 为 cid） */
+  folderDedupePolicyByCid?: ReadonlyMap<string, FolderDedupePolicy>
+}
+
+interface FileDedupePolicyState {
+  rank: 0 | 1 | 2 | 3
+  protected: boolean
+  reason?: string
+}
+
+function resolveFileDedupeStatus(
+  file: { fid?: string, cid?: string },
+  options?: DedupeKeepOptions,
+): FileDedupePolicyState {
+  if (file.fid && options?.protectedFids?.has(file.fid))
+    return { rank: 3, protected: true, reason: '去重铁保' }
+  const folderPolicy = file.cid ? options?.folderDedupePolicyByCid?.get(file.cid) : undefined
+  if (folderPolicy === 'protect')
+    return { rank: 3, protected: true, reason: '目录保护区' }
+  if (folderPolicy === 'prefer')
+    return { rank: 2, protected: false, reason: '目录优先保留' }
+  if (folderPolicy === 'temp')
+    return { rank: 0, protected: false, reason: '临时目录' }
+  return { rank: 1, protected: false }
 }
 
 export function compareCandidates(a: DuplicateFileCandidate, b: DuplicateFileCandidate): number {
@@ -347,18 +376,29 @@ export function compareCandidates(a: DuplicateFileCandidate, b: DuplicateFileCan
 function compareCandidatesWithOptions(
   a: DuplicateFileCandidate,
   b: DuplicateFileCandidate,
-  _options?: DedupeKeepOptions,
+  options?: DedupeKeepOptions,
 ): number {
+  const rankDiff = resolveFileDedupeStatus(b, options).rank - resolveFileDedupeStatus(a, options).rank
+  if (rankDiff !== 0)
+    return rankDiff
   return compareCandidates(a, b)
 }
 
-/** 根据保留策略（如「优先保留最新」与非垃圾白名单）重排重复组内的推荐保留项与可释放空间 */
+function hasDedupePolicyOverrides(options?: DedupeKeepOptions): boolean {
+  return Boolean(
+    (options?.protectedFids?.size ?? 0) > 0
+    || (options?.folderDedupePolicyByCid?.size ?? 0) > 0,
+  )
+}
+
+/** 根据保留策略（如「优先保留最新」、非垃圾白名单、去重铁保与目录策略）重排重复组内的推荐保留项与可释放空间 */
 export function applyDedupeKeepStrategy(
   groups: readonly DuplicateGroup[],
   options?: DedupeKeepOptions,
 ): DuplicateGroup[] {
   const hasExclusions = Boolean((options?.excludedFids?.size ?? 0) > 0 || (options?.excludedCids?.size ?? 0) > 0)
-  if (!options?.preferNewest && !hasExclusions)
+  const hasPolicyOverrides = hasDedupePolicyOverrides(options)
+  if (!options?.preferNewest && !hasExclusions && !hasPolicyOverrides)
     return [...groups]
 
   return groups.map((group) => {
@@ -366,15 +406,18 @@ export function applyDedupeKeepStrategy(
     const stillAdJunk = wasAdJunk && isExplicitAdDuplicateGroup(group, options)
     if (stillAdJunk)
       return group
-    if (!options?.preferNewest && !wasAdJunk)
+    if (!options?.preferNewest && !wasAdJunk && !hasPolicyOverrides)
       return group
 
     const sorted = [...group.files].sort((a, b) => compareCandidatesWithOptions(a, b, options))
     const files = sorted.map((file, idx) => {
       const recommendedKeep = idx === 0
-      const keepReasons = options?.preferNewest && recommendedKeep && file.mtime > 0 && !file.keepReasons.includes('最新入库')
-        ? ['最新入库', ...file.keepReasons]
-        : file.keepReasons
+      const policyReason = resolveFileDedupeStatus(file, options).reason
+      let keepReasons = file.keepReasons
+      if (policyReason && !keepReasons.includes(policyReason))
+        keepReasons = [policyReason, ...keepReasons]
+      if (options?.preferNewest && recommendedKeep && file.mtime > 0 && !keepReasons.includes('最新入库'))
+        keepReasons = ['最新入库', ...keepReasons]
       return {
         ...file,
         recommendedKeep,
@@ -407,22 +450,28 @@ export function normalizeStem(name: string): string {
 export function scoreEntryFilesForDedupe(
   files: LibraryFileItem[],
   markerCountByPickCode?: Map<string, number>,
-  _options?: DedupeKeepOptions,
+  options?: DedupeKeepOptions,
 ): Array<{ file: LibraryFileItem, keepScore: number, keepReasons: string[], recommendedKeep: boolean }> {
   const maxMtime = files.reduce((max, file) => Math.max(max, file.mtime), 0)
   const scored = files
     .map((file) => {
       const markerCount = markerCountByPickCode?.get(file.pickCode) ?? 0
       const result = scoreFileForKeep(file, markerCount)
+      const policy = resolveFileDedupeStatus(file, options)
+      const reasons = policy.reason && !result.reasons.includes(policy.reason)
+        ? [policy.reason, ...result.reasons]
+        : result.reasons
       return {
         file,
         markerCount,
         keepScore: result.score,
-        keepReasons: result.reasons,
+        keepReasons: reasons,
+        policyRank: policy.rank,
       }
     })
     .sort((a, b) => (
-      compareSizeBand(a.file, b.file)
+      b.policyRank - a.policyRank
+      || compareSizeBand(a.file, b.file)
       || b.file.mtime - a.file.mtime
       || b.keepScore - a.keepScore
       || b.file.size - a.file.size
@@ -454,7 +503,7 @@ export function selectSmartRedundantFids(
   options?: DedupeKeepOptions,
 ): { fids: Set<string>, skippedMultiPart: number, adJunkGroupCount: number } {
   const hasExclusions = Boolean((options?.excludedFids?.size ?? 0) > 0 || (options?.excludedCids?.size ?? 0) > 0)
-  const resolvedGroups = (options?.preferNewest || hasExclusions)
+  const resolvedGroups = (options?.preferNewest || hasExclusions || hasDedupePolicyOverrides(options))
     ? applyDedupeKeepStrategy(groups, options)
     : groups
   const fids = new Set<string>()
@@ -463,15 +512,17 @@ export function selectSmartRedundantFids(
 
   for (const group of resolvedGroups) {
     if (group.allAdJunk || isExplicitAdDuplicateGroup(group, options)) {
-      for (const file of group.files)
-        fids.add(file.fid)
+      for (const file of group.files) {
+        if (!resolveFileDedupeStatus(file, options).protected)
+          fids.add(file.fid)
+      }
       adJunkGroupCount += 1
       continue
     }
 
     if (!group.suspectedMultiPart || group.kind === 'sha1' || hasUniformSha1(group.files)) {
       for (const file of group.files) {
-        if (!file.recommendedKeep)
+        if (!file.recommendedKeep && !resolveFileDedupeStatus(file, options).protected)
           fids.add(file.fid)
       }
       continue
@@ -484,8 +535,10 @@ export function selectSmartRedundantFids(
       if (!sha1)
         continue
       if (seenSha1.has(sha1)) {
-        fids.add(file.fid)
-        selectedInGroup = true
+        if (!resolveFileDedupeStatus(file, options).protected) {
+          fids.add(file.fid)
+          selectedInGroup = true
+        }
       }
       else {
         seenSha1.add(sha1)

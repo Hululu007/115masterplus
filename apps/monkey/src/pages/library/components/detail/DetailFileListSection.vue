@@ -398,7 +398,11 @@ const dedupeScoredFiles = computed(() => {
     if (count > 0)
       markerMap.set(f.pickCode, count)
   }
-  return scoreEntryFilesForDedupe(files, markerMap, { preferNewest: store.dedupePreferNewest })
+  return scoreEntryFilesForDedupe(files, markerMap, {
+    preferNewest: store.dedupePreferNewest,
+    protectedFids: store.dedupeProtectedFids,
+    folderDedupePolicyByCid: store.dedupeFolderPolicyByCid,
+  })
 })
 
 const dedupeScoreByFid = computed(() => {

@@ -1,3 +1,4 @@
+import type { FolderLabelsMap, FolderMetaRule, FolderRulesMap } from './folderMeta'
 import type {
   CollectionCustomMeta,
   IndexedVideo,
@@ -13,6 +14,7 @@ import type { MarkerDoc } from '@/utils/markers/types'
 import { getAvNumber } from '@/utils/getNumber'
 import { normalizeAvNumber } from '@/utils/jav/avNumber'
 import { isEpisodicSeriesFilename, parseCinemaTitle } from './cinemaTitleParser'
+import { resolveEffectiveFolderRule, resolveInheritedFolderLabels } from './folderMeta'
 import { normalizeManualAvNumber } from './manualMatchStore'
 import { PROTECTED_FOLDER_NAMES } from './protectedFolders'
 import { detectEntryUncensoredKind, isLtxFileName } from './uncensoredDetector'
@@ -38,6 +40,10 @@ export interface AggregateLibraryOptions {
   folderNameLookup?: (cid: string) => string | undefined
   /** 目录完整路径与祖先 CID 反查函数（用于跳过嵌套的通用「视频」子目录向上归拢合集） */
   folderPathLookup?: (cid: string) => FolderPathLookupEntry | undefined
+  /** 115 文件夹标签映射（cid -> 标签列表），用于子视频向下继承 */
+  folderLabels?: Readonly<FolderLabelsMap>
+  /** 115 文件夹规则映射（cid -> 目录规则） */
+  folderRules?: Readonly<FolderRulesMap>
 }
 
 const GENERIC_NUMBERED_PREFIX_RE = /^(?:video|movie|film|clip|sample|vid|mov|part|ep|episode|track|file|cam|rec|dsc|img|pxl|mvi|mts|vts|正片|视频|电影|预告|片段|合集|未命名|新建文件夹)$/i
@@ -370,6 +376,7 @@ function resolveMediaKey(
   options?: AggregateLibraryOptions,
   fidToManualCollection?: ReadonlyMap<string, ManualCollection>,
   numberedSeriesByFid?: ReadonlyMap<string, SeriesCollectionInfo>,
+  forcedCollectionCidByFid?: ReadonlyMap<string, string>,
 ): string {
   const { collectionCids, anchorByVideoCid } = collectionResolution
   const manualCollection = fidToManualCollection?.get(video.fid)
@@ -381,6 +388,10 @@ function resolveMediaKey(
   }
 
   const sectionPrefix = video.sectionId ? `sec:${video.sectionId}:` : ''
+  const forcedCid = forcedCollectionCidByFid?.get(video.fid)
+  if (forcedCid)
+    return `${sectionPrefix}collection:${forcedCid}`
+
   const folderName = video.cid && video.cid !== '0' ? options?.folderNameLookup?.(video.cid) : undefined
   const isEpisodic = isEpisodicSeriesFilename(video.name)
   const seriesInfo = isEpisodic ? resolveSeriesCollectionInfo(video, options) : null
@@ -458,17 +469,26 @@ function toLibraryFile(video: IndexedVideo): LibraryFileItem {
   }
 }
 
-function collectDriveLabels(files: LibraryFileItem[]): IndexedVideoLabel[] {
+function collectDriveLabels(
+  files: LibraryFileItem[],
+  options?: AggregateLibraryOptions,
+): IndexedVideoLabel[] {
   const labels: IndexedVideoLabel[] = []
   const seen = new Set<string>()
+  const pushLabel = (label: IndexedVideoLabel) => {
+    const key = label.id || label.name
+    if (!key || seen.has(key))
+      return
+    seen.add(key)
+    labels.push(label)
+  }
+
   files.forEach((file) => {
-    file.labels?.forEach((label) => {
-      const key = label.id || label.name
-      if (!key || seen.has(key))
-        return
-      seen.add(key)
-      labels.push(label)
-    })
+    file.labels?.forEach(pushLabel)
+    if (options?.folderLabels && file.cid && file.cid !== '0') {
+      resolveInheritedFolderLabels(file.cid, options.folderLabels, options.folderPathLookup)
+        .forEach(pushLabel)
+    }
   })
   return labels
 }
@@ -480,11 +500,15 @@ function buildCollectionMeta(
   fallbackTitle?: string,
 ): UnifiedMediaMeta {
   const custom = options?.customCollections?.[collectionId]
+  const folderRule = !collectionId.startsWith('series:') ? options?.folderRules?.[collectionId] : undefined
   const folderName = !collectionId.startsWith('series:') ? options?.folderNameLookup?.(collectionId)?.trim() : undefined
-  const title = custom?.title?.trim() || fallbackTitle?.trim() || folderName || `合集 #${collectionId}`
-  const overview = custom?.overview?.trim() || undefined
+  const title = custom?.title?.trim() || folderRule?.title?.trim() || fallbackTitle?.trim() || folderName || `合集 #${collectionId}`
+  const overview = custom?.overview?.trim() || folderRule?.overview?.trim() || undefined
   const genres = custom?.genres ?? []
-  const actors = (custom?.actors ?? []).map(name => ({ name }))
+  const rawActors = custom?.actors?.length
+    ? custom.actors
+    : (folderRule?.actor ? [folderRule.actor] : [])
+  const actors = rawActors.map(name => ({ name }))
 
   return {
     mediaKey: `collection:${collectionId}`,
@@ -496,7 +520,7 @@ function buildCollectionMeta(
     actors,
     genres,
     source: 'collection',
-    updatedAt: custom?.updatedAt ?? latestMtime,
+    updatedAt: custom?.updatedAt ?? folderRule?.updatedAt ?? latestMtime,
   }
 }
 
@@ -632,13 +656,39 @@ export function aggregateLibraryEntries(
     })
   }
 
-  const collectionResolution = resolveAutoCollectionCids(videos, options)
-  const numberedSeriesByFid = resolveSameFolderNumberedSeries(videos, options, fidToManualCollection)
+  const forcedCollectionCidByFid = new Map<string, string>()
+  const effectiveRuleByFid = new Map<string, FolderMetaRule>()
+  const activeVideos: IndexedVideo[] = []
+
+  for (const video of videos) {
+    if (options?.folderRules && video.cid && video.cid !== '0') {
+      const effective = resolveEffectiveFolderRule(video.cid, options.folderRules, options.folderPathLookup)
+      if (effective.ignored)
+        continue
+      if (effective.collectionAnchorCid)
+        forcedCollectionCidByFid.set(video.fid, effective.collectionAnchorCid)
+      if (effective.rule)
+        effectiveRuleByFid.set(video.fid, effective.rule)
+      if (effective.rule?.mode === 'cinema' && video.libraryCategory !== 'cinema') {
+        activeVideos.push({ ...video, libraryCategory: 'cinema' })
+        continue
+      }
+      if (effective.rule?.mode === 'av' && video.libraryCategory === 'cinema') {
+        const { libraryCategory: _removed, ...rest } = video
+        activeVideos.push(rest)
+        continue
+      }
+    }
+    activeVideos.push(video)
+  }
+
+  const collectionResolution = resolveAutoCollectionCids(activeVideos, options)
+  const numberedSeriesByFid = resolveSameFolderNumberedSeries(activeVideos, options, fidToManualCollection)
   const seriesCounts = new Map<string, number>()
   const seriesTitleMap = new Map<string, string>()
   const seriesEpisodeMap = new Map<string, { season: number, episode: number }>()
 
-  for (const video of videos) {
+  for (const video of activeVideos) {
     const info = resolveSeriesCollectionInfo(video, options)
     if (!info)
       continue
@@ -662,8 +712,16 @@ export function aggregateLibraryEntries(
     customScrapeMode?: IndexedVideo['customScrapeMode']
   }>()
 
-  videos.forEach((video) => {
-    const mediaKey = resolveMediaKey(video, collectionResolution, seriesCounts, options, fidToManualCollection, numberedSeriesByFid)
+  activeVideos.forEach((video) => {
+    const mediaKey = resolveMediaKey(
+      video,
+      collectionResolution,
+      seriesCounts,
+      options,
+      fidToManualCollection,
+      numberedSeriesByFid,
+      forcedCollectionCidByFid,
+    )
     const folderName = video.cid && video.cid !== '0' ? options?.folderNameLookup?.(video.cid) : undefined
     const avId = resolveVideoAvNumber(video, folderName) ?? undefined
     const group = groups.get(mediaKey)
@@ -734,9 +792,18 @@ export function aggregateLibraryEntries(
         : manualAv
           ? (manualAvKey ? (metaMap.get(`jav:${manualAvKey}`) ?? null) : null)
           : (metaMap.get(mediaKey) ?? metaMap.get(unprefixedKey) ?? null)
-    const meta = !isCollection && manualAv && rawMeta && rawMeta.mediaKey !== mediaKey
+    let meta = !isCollection && manualAv && rawMeta && rawMeta.mediaKey !== mediaKey
       ? { ...rawMeta, mediaKey }
       : rawMeta
+    const ruleActor = sortedVideos
+      .map(v => effectiveRuleByFid.get(v.fid)?.actor?.trim())
+      .find((name): name is string => Boolean(name))
+    if (meta && ruleActor && !meta.actors.some(a => a.name.toLowerCase() === ruleActor.toLowerCase())) {
+      meta = {
+        ...meta,
+        actors: [...meta.actors, { name: ruleActor }],
+      }
+    }
     const externalId = isCollection
       ? undefined
       : manualAv
@@ -753,7 +820,7 @@ export function aggregateLibraryEntries(
     const maxDuration = files.reduce((max, file) => Math.max(max, file.duration), 0)
     const markerCount = files.reduce((sum, file) => sum + countDocMarkers(markerDocs[file.pickCode]), 0)
     const starred = files.some(file => Boolean(file.starred))
-    const driveLabels = collectDriveLabels(files)
+    const driveLabels = collectDriveLabels(files, options)
     const uncensoredKind = detectEntryUncensoredKind({
       kind,
       externalId,

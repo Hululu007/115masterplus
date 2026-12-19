@@ -1,5 +1,6 @@
 import type { DuplicateGroup } from './deduplicator'
 import type { FolderPathLookupEntry } from './entryAggregator'
+import type { FolderLabelsMap, FolderRulesMap } from './folderMeta'
 import type { ManualMultiPartMap } from './multiPartStore'
 import type {
   CollectionCustomMeta,
@@ -18,6 +19,8 @@ export interface SerializableAggregateOptions {
   manualCollections?: ManualCollection[]
   folderNames?: Record<string, string>
   folderPaths?: Record<string, FolderPathLookupEntry>
+  folderLabels?: FolderLabelsMap
+  folderRules?: FolderRulesMap
 }
 
 export type LibraryComputeRequest

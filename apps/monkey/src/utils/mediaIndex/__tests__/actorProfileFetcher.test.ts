@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import {
+  hasActorBioDetails,
   mergeActorProfileAliases,
   parseAvBaseActorProfile,
   parseJavBusActorProfile,
+  parseJavDbActorProfile,
   parseMinnanoActorProfile,
+  parseWikipediaActorProfile,
+  parseXslistActorProfile,
 } from '../actorProfileFetcher'
 
 describe('parseJavBusActorProfile', () => {
@@ -247,5 +251,102 @@ describe('mergeActorProfileAliases', () => {
     expect(merged.birthday).toBe('1993-08-16')
     expect(merged.height).toBe('159cm')
     expect(merged.aliasesEnriched).toBe(true)
+  })
+})
+
+describe('fallback actor profile parsers & bio completion', () => {
+  it('parses XSList actor profile HTML', () => {
+    const html = `
+      <div class="model-info">
+        <h1>三上悠亜 - 个人资料</h1>
+        <img src="/uploads/model/mikami.jpg">
+        <p>出生：1993-08-16</p>
+        <p>身高：159cm</p>
+        <p>三围：B83 / W57 / H88 (F cup)</p>
+        <p>出生地：日本爱知县</p>
+        <p>别名：鬼頭桃菜</p>
+      </div>
+    `
+    const profile = parseXslistActorProfile(html, '三上悠亜', '三上悠亜', 'https://xslist.org/zh/model/123', 1700000000010)
+    expect(profile).toMatchObject({
+      actorKey: '三上悠亜',
+      name: '三上悠亜',
+      avatarUrl: 'https://xslist.org/uploads/model/mikami.jpg',
+      birthday: '1993-08-16',
+      height: '159cm',
+      cup: 'F',
+      bust: '83cm',
+      waist: '57cm',
+      hips: '88cm',
+      birthplace: '日本爱知县',
+      aliases: ['鬼頭桃菜'],
+      source: 'xslist',
+    })
+  })
+
+  it('parses JavDB actor profile HTML', () => {
+    const html = `
+      <div class="actor-section">
+        <span class="actor-section-name">三上悠亜, 鬼頭桃菜</span>
+        <div class="section-meta">别名: 松崎桃菜</div>
+        <div class="avatar"><img src="https://c0.jdbstatic.com/avatars/mikami.jpg"></div>
+      </div>
+    `
+    const profile = parseJavDbActorProfile(html, '三上悠亜', '三上悠亜', 'https://javdb.com/actors/abc', 1700000000011)
+    expect(profile).toEqual({
+      actorKey: '三上悠亜',
+      name: '三上悠亜',
+      avatarUrl: 'https://c0.jdbstatic.com/avatars/mikami.jpg',
+      aliases: ['鬼頭桃菜', '松崎桃菜'],
+      profileUrl: 'https://javdb.com/actors/abc',
+      source: 'javdb',
+      updatedAt: 1700000000011,
+    })
+    expect(hasActorBioDetails(profile)).toBe(false)
+  })
+
+  it('parses Wikipedia actor Infobox HTML and rejects unrelated articles', () => {
+    const wikiHtml = `
+      <table class="infobox">
+        <tr><th colspan="2">三上悠亜</th></tr>
+        <tr><td colspan="2"><img src="//upload.wikimedia.org/wikipedia/commons/mikami.jpg"></td></tr>
+        <tr><th>生年月日</th><td>1993年8月16日（31歳）</td></tr>
+        <tr><th>出身地</th><td>日本・愛知県[1]</td></tr>
+        <tr><th>身長</th><td>159 cm</td></tr>
+        <tr><th>スリーサイズ</th><td>83 - 57 - 88 cm</td></tr>
+        <tr><th>ブラのサイズ</th><td>Fカップ</td></tr>
+        <tr><th>別名</th><td>鬼頭桃菜</td></tr>
+      </table>
+    `
+    const profile = parseWikipediaActorProfile(
+      wikiHtml,
+      '三上悠亜',
+      '三上悠亜',
+      'https://ja.wikipedia.org/wiki/%E4%B8%89%E4%B8%8A%E6%82%A0%E4%BA%9C',
+      1700000000012,
+    )
+    expect(profile).toMatchObject({
+      name: '三上悠亜',
+      avatarUrl: 'https://upload.wikimedia.org/wikipedia/commons/mikami.jpg',
+      birthday: '1993-08-16',
+      age: '31岁',
+      height: '159cm',
+      cup: 'F',
+      bust: '83cm',
+      waist: '57cm',
+      hips: '88cm',
+      birthplace: '日本・愛知県',
+      aliases: ['鬼頭桃菜'],
+      source: 'wikipedia',
+    })
+    expect(hasActorBioDetails(profile)).toBe(true)
+
+    const unrelated = `
+      <table class="infobox">
+        <tr><th>名称</th><td>某种植物</td></tr>
+        <tr><th>分布</th><td>东亚</td></tr>
+      </table>
+    `
+    expect(parseWikipediaActorProfile(unrelated, '植物', '植物')).toBeNull()
   })
 })

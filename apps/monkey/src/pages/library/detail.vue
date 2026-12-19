@@ -521,6 +521,42 @@
                 <Button
                   variant="soft"
                   shape="circle"
+                  :title="activeVideoMeta?.keep ? '已开启去重铁保（点击取消）' : '去重铁保：智能去重永不自动勾选删除'"
+                  aria-label="去重铁保"
+                  :class="activeVideoMeta?.keep ? 'bg-[#B6F508]/15 text-[#B6F508] ring-1 ring-[#B6F508]/40' : ''"
+                  @click="toggleKeepProtect"
+                >
+                  <Icon :name="activeVideoMeta?.keep ? I.SHIELD_FILL : I.SHIELD" class="text-lg" />
+                </Button>
+                <div
+                  class="flex items-center gap-0.5 rounded-full bg-white/5 px-2 py-1"
+                  title="个人评分（写入 115 文件备注，再次点击当前星级可清除）"
+                >
+                  <button
+                    v-for="n in 5"
+                    :key="n"
+                    type="button"
+                    class="cursor-pointer p-0.5 transition-transform hover:scale-110"
+                    :aria-label="`评分 ${n} 星`"
+                    @click="setPersonalRating(n)"
+                  >
+                    <Icon
+                      :name="(activeVideoMeta?.rate ?? 0) >= n ? I.STAR_FILL : I.STAR"
+                      class="text-sm"
+                      :class="(activeVideoMeta?.rate ?? 0) >= n ? 'text-yellow-400' : 'text-base-content/40'"
+                    />
+                  </button>
+                </div>
+                <span
+                  v-if="compressionBadgeText"
+                  class="text-base-content/70 rounded-full bg-white/5 px-2.5 py-1 text-[11px]"
+                  title="来自 115 文件备注的编码/压制记录"
+                >
+                  {{ compressionBadgeText }}
+                </span>
+                <Button
+                  variant="soft"
+                  shape="circle"
                   title="更多文件操作"
                   aria-label="更多文件操作"
                   @click="openFileMenu($event, activeFile)"
@@ -630,6 +666,7 @@ const isEpisodeEntry = computed(() =>
 function openFileMenu(event: MouseEvent, file: LibraryFileItem) {
   fileListSectionRef.value?.openFileMenu(event, file)
 }
+
 const manualAvBinding = computed(() => store.getManualAvBinding(mediaKey.value))
 const entryPlaylists = computed(() =>
   entry.value ? store.getEntryPlaylists(entry.value.mediaKey) : [],
@@ -680,6 +717,53 @@ watch(
 
 const activeFileIndex = shallowRef(0)
 const activeFile = computed(() => displayedFiles.value[activeFileIndex.value] ?? displayedFiles.value[0])
+
+const activeVideoMeta = computed(() => {
+  const fid = activeFile.value?.fid
+  return fid ? store.videoMetaMap[fid] ?? null : null
+})
+
+const compressionBadgeText = computed(() => {
+  const meta = activeVideoMeta.value
+  if (!meta || (!meta.enc && !meta.codec && meta.br === undefined))
+    return ''
+  const parts: string[] = []
+  if (meta.enc)
+    parts.push(`已压制 ${meta.enc}`)
+  if (meta.codec)
+    parts.push(meta.codec.toUpperCase())
+  if (meta.res)
+    parts.push(meta.res)
+  if (meta.br !== undefined)
+    parts.push(`${meta.br}M`)
+  if (meta.vmaf !== undefined)
+    parts.push(`VMAF ${meta.vmaf}`)
+  return parts.join(' · ')
+})
+
+async function saveVideoMetaPatch(patch: Parameters<typeof store.updateVideoMeta>[1], successText: string) {
+  const fid = activeFile.value?.fid
+  if (!fid)
+    return
+  const res = await store.updateVideoMeta(fid, patch)
+  if (res.truncated)
+    toast.warning('115 文件备注已达长度上限，本次仅保存在本地')
+  else if (!res.ok)
+    toast.warning('已保存到本地，写入 115 备注失败')
+  else
+    toast.success(successText)
+}
+
+function setPersonalRating(n: number) {
+  const current = activeVideoMeta.value?.rate
+  const next = current === n ? undefined : n
+  void saveVideoMetaPatch({ rate: next }, next ? `已评分 ${next} 星` : '已清除评分')
+}
+
+function toggleKeepProtect() {
+  const next = !activeVideoMeta.value?.keep
+  void saveVideoMetaPatch({ keep: next ? true : undefined }, next ? '已开启去重铁保' : '已取消去重铁保')
+}
 
 const mediaNote = computed(() => store.getMediaNote(mediaKey.value))
 const editingMediaNote = shallowRef(false)

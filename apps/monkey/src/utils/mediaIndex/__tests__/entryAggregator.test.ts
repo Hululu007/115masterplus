@@ -193,3 +193,52 @@ describe('aggregateLibraryEntries 嵌套通用子目录合集归拢', () => {
     expect(entries.every(item => item.kind !== 'collection')).toBe(true)
   })
 })
+
+describe('aggregateLibraryEntries 文件夹规则与标签向下继承', () => {
+  it('applies folderRules ignore & forced collection with metadata, and inherits ancestor folderLabels', () => {
+    const folderPaths = {
+      ignoredRoot: { name: '待忽略目录', ancestorCids: ['0', 'ignoredRoot'] },
+      ignoredChild: { name: '子目录', ancestorCids: ['0', 'ignoredRoot', 'ignoredChild'] },
+      colRoot: { name: '混杂合集', ancestorCids: ['0', 'colRoot'] },
+      avRoot: { name: '流出精选', ancestorCids: ['0', 'avRoot'] },
+      avSub: { name: '单部目录', ancestorCids: ['0', 'avRoot', 'avSub'] },
+    }
+
+    const entries = aggregateLibraryEntries(
+      [
+        makeVideo({ fid: 'ign-1', name: 'SSIS-001.mp4', cid: 'ignoredChild' }),
+        makeVideo({ fid: 'col-1', name: '花絮A.mp4', cid: 'colRoot' }),
+        makeVideo({ fid: 'col-2', name: 'SSIS-002.mp4', avNumber: 'SSIS-002', cid: 'colRoot' }),
+        makeVideo({ fid: 'av-1', name: 'ABP-100.mp4', avNumber: 'ABP-100', cid: 'avSub' }),
+      ],
+      new Map(),
+      {},
+      {
+        folderNameLookup: cid => folderPaths[cid as keyof typeof folderPaths]?.name,
+        folderPathLookup: cid => folderPaths[cid as keyof typeof folderPaths],
+        folderRules: {
+          ignoredRoot: { mode: 'ignore' },
+          colRoot: { mode: 'collection', title: '强归拢合集', overview: '备注简介', actor: '城先梨乃' },
+        },
+        folderLabels: {
+          avRoot: [{ id: 'lbl-leaked', name: '流出' }],
+          avSub: [{ id: 'lbl-4k', name: '4K' }],
+        },
+      },
+    )
+
+    expect(entries.some(e => e.files.some(f => f.fid === 'ign-1'))).toBe(false)
+
+    const colEntry = entries.find(e => e.mediaKey === 'collection:colRoot')
+    expect(colEntry).toBeDefined()
+    expect(colEntry?.files.map(f => f.fid).sort()).toEqual(['col-1', 'col-2'])
+    expect(colEntry?.meta?.title).toBe('强归拢合集')
+    expect(colEntry?.meta?.overview).toBe('备注简介')
+    expect(colEntry?.meta?.actors.map(a => a.name)).toContain('城先梨乃')
+
+    const avEntry = entries.find(e => e.files.some(f => f.fid === 'av-1'))
+    expect(avEntry).toBeDefined()
+    expect(avEntry?.driveLabels.map(l => l.name)).toEqual(['流出', '4K'])
+    expect(avEntry?.uncensoredKind).toBe('native')
+  })
+})

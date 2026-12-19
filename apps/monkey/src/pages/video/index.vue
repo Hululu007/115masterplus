@@ -353,9 +353,11 @@ import { subtitlePreference } from '@/utils/cache/subtitlePreference'
 import { clsx } from '@/utils/clsx'
 import { drive115 } from '@/utils/drive115Instance'
 import { enqueueBackgroundDriveTask } from '@/utils/driveBackgroundQueue'
+import { folderPathResolver } from '@/utils/driveFolderPath'
 import { getAvNumber } from '@/utils/getNumber'
 import { appLogger } from '@/utils/logger'
-import { recordWatchHistoryToStorage } from '@/utils/mediaIndex'
+import { recordWatchHistoryToStorage, resolveEffectiveFolderRule } from '@/utils/mediaIndex'
+import { readStoredVideoMetaMap, VIDEO_META_UPDATED_EVENT } from '@/utils/mediaIndex/videoMeta'
 import { isMac, isWindows } from '@/utils/platform'
 import { goToPlayer } from '@/utils/route'
 import { useUserSetting } from '@/utils/userSettings'
@@ -489,8 +491,29 @@ const DataFileInfo = useDataFileInfo()
 const DataPlaylist = useDataPlaylist()
 /** 历史记录 */
 const DataHistory = useDataHistory()
+function findLibraryVideoByPickCode(pickCode: string) {
+  if (!pickCode)
+    return undefined
+  try {
+    return useMediaLibraryStore().videos.find(video => video.pickCode === pickCode)
+  }
+  catch {
+    return undefined
+  }
+}
+
 /** 收藏 */
-const DataMark = useMark(DataFileInfo)
+const DataMark = useMark(DataFileInfo, {
+  resolveFid: () => {
+    const pickCode = toValue(params.pickCode) || DataFileInfo.state.pick_code || ''
+    return findLibraryVideoByPickCode(pickCode)?.fid || ''
+  },
+  resolveInitialStarred: () => {
+    const pickCode = toValue(params.pickCode) || DataFileInfo.state.pick_code || ''
+    const matched = findLibraryVideoByPickCode(pickCode)
+    return matched ? Boolean(matched.starred) : undefined
+  },
+})
 /** 打点 */
 const DataMarkers = useDataMarkers(params.pickCode, DataFileInfo)
 const hasMarkers = computed(() => DataMarkers.markers.value.length > 0)
@@ -716,10 +739,17 @@ const FileActions = computed<FileActionMenuTypes.FileAction[]>(() => [
     icon: DataMark.isMark.value ? I.STAR_FILL : I.STAR,
     iconColor: DataMark.isMark.value ? 'fav-icon-active' : undefined,
     onAction: async (ctx) => {
-      await handleMark()
-      const title = DataMark.isMark.value ? '已收藏' : '取消收藏'
-      const icon = DataMark.isMark.value ? I.STAR_FILL : I.STAR
-      const iconClass = DataMark.isMark.value ? 'fav-icon-active' : ''
+      const res = await handleMark()
+      if (!res.ok) {
+        ctx.hud?.show({
+          title: res.error || '收藏失败',
+          icon: I.ERROR,
+        })
+        return
+      }
+      const title = res.starred ? '已收藏' : '取消收藏'
+      const icon = res.starred ? I.STAR_FILL : I.STAR
+      const iconClass = res.starred ? 'fav-icon-active' : ''
       ctx.hud?.show({
         title,
         icon,
@@ -735,10 +765,17 @@ const ACTION_MAP: ActionMap = {
     name: '收藏',
     group: ACTION_GROUPS.EXTERNAL,
     keydown: async (ctx) => {
-      await handleMark()
-      const title = DataMark.isMark.value ? '已收藏' : '取消收藏'
-      const icon = DataMark.isMark.value ? I.STAR_FILL : I.STAR
-      const iconClass = DataMark.isMark.value ? 'fav-icon-active' : ''
+      const res = await handleMark()
+      if (!res.ok) {
+        ctx.hud?.show({
+          title: res.error || '收藏失败',
+          icon: I.ERROR,
+        })
+        return
+      }
+      const title = res.starred ? '已收藏' : '取消收藏'
+      const icon = res.starred ? I.STAR_FILL : I.STAR
+      const iconClass = res.starred ? 'fav-icon-active' : ''
       ctx.hud?.show({
         title,
         icon,
@@ -846,8 +883,130 @@ function openStandalonePlayer() {
 const handleChangeVideo = useLockFn(changeVideo)
 
 /** 开始自动缓冲缩略图 */
-function handleStartAutoBuffer() {
+function handleStartAutoBuffer(ctx?: PlayerContext) {
   DataThumbnails.autoBuffer(params.pickCode.value ?? '')
+  applyPlaybackMetaOnCanplay(ctx)
+}
+
+/** ---------- 视频备注 [115M:VIDEO:v1] 与目录规则：旋转记忆 / 跳片头 ---------- */
+const videoMetaVersion = shallowRef(0)
+
+const currentVideoFid = computed(() => {
+  const pickCode = toValue(params.pickCode) || DataFileInfo.state.pick_code || ''
+  return String(DataFileInfo.state.file_id || findLibraryVideoByPickCode(pickCode)?.fid || '')
+})
+
+useEventListener(window, VIDEO_META_UPDATED_EVENT, (event: Event) => {
+  const detail = (event as CustomEvent<{ fid?: string }>).detail
+  if (!detail?.fid || detail.fid === currentVideoFid.value)
+    videoMetaVersion.value += 1
+})
+
+const effectivePlaybackMeta = computed(() => {
+  void videoMetaVersion.value
+  void folderPathResolver.version.value
+  const pickCode = toValue(params.pickCode) || DataFileInfo.state.pick_code || ''
+  const libVideo = findLibraryVideoByPickCode(pickCode)
+  const cid = libVideo?.cid ?? ''
+  let folderRule: { rot?: number, skipIntro?: number } | null = null
+  if (cid) {
+    try {
+      folderRule = resolveEffectiveFolderRule(
+        cid,
+        useMediaLibraryStore().folderRules,
+        id => folderPathResolver.getCached(id) ?? undefined,
+      ).rule
+    }
+    catch {
+      folderRule = null
+    }
+  }
+  const fid = currentVideoFid.value
+  const videoMeta = fid ? readStoredVideoMetaMap()[fid] : undefined
+  return {
+    fid,
+    hasVideoTransform: Boolean(videoMeta && (videoMeta.rot !== undefined || videoMeta.flipX || videoMeta.flipY)),
+    rot: videoMeta?.rot ?? folderRule?.rot ?? 0,
+    flipX: Boolean(videoMeta?.flipX),
+    flipY: Boolean(videoMeta?.flipY),
+    skipIntro: videoMeta?.skipIntro ?? folderRule?.skipIntro ?? 0,
+  }
+})
+
+let appliedTransformKey = ''
+let suppressTransformPersist = false
+let skipIntroAppliedFor = ''
+let transformPersistTimer: ReturnType<typeof setTimeout> | undefined
+
+function applySavedTransform(force = false) {
+  const meta = effectivePlaybackMeta.value
+  const pickCode = toValue(params.pickCode) || ''
+  if (!pickCode || !xplayerRef.value?.setTransform)
+    return
+  const key = `${pickCode}|${meta.rot}|${meta.flipX}|${meta.flipY}`
+  if (!force && appliedTransformKey.startsWith(`${pickCode}|`) && appliedTransformKey === key)
+    return
+  appliedTransformKey = key
+  suppressTransformPersist = true
+  xplayerRef.value.setTransform({ rotate: meta.rot, flipX: meta.flipX, flipY: meta.flipY })
+  void nextTick(() => {
+    suppressTransformPersist = false
+  })
+}
+
+watch(() => toValue(params.pickCode), () => {
+  appliedTransformKey = ''
+  skipIntroAppliedFor = ''
+  if (transformPersistTimer)
+    clearTimeout(transformPersistTimer)
+  void nextTick(() => applySavedTransform(true))
+})
+
+watch(effectivePlaybackMeta, () => applySavedTransform(), { flush: 'post' })
+
+watch(
+  () => [xplayerRef.value?.rotate, xplayerRef.value?.flipX, xplayerRef.value?.flipY] as const,
+  ([rot, flipX, flipY]) => {
+    if (suppressTransformPersist || rot === undefined)
+      return
+    const meta = effectivePlaybackMeta.value
+    const fid = meta.fid
+    if (!fid)
+      return
+    if (rot === meta.rot && Boolean(flipX) === meta.flipX && Boolean(flipY) === meta.flipY)
+      return
+    if (transformPersistTimer)
+      clearTimeout(transformPersistTimer)
+    transformPersistTimer = setTimeout(() => {
+      const pickCode = toValue(params.pickCode) || ''
+      appliedTransformKey = `${pickCode}|${rot}|${Boolean(flipX)}|${Boolean(flipY)}`
+      void useMediaLibraryStore().updateVideoMeta(fid, {
+        rot: rot === 0 ? undefined : rot,
+        flipX: flipX ? true : undefined,
+        flipY: flipY ? true : undefined,
+      }).catch(() => {})
+    }, 1200)
+  },
+)
+
+function applyPlaybackMetaOnCanplay(ctx?: PlayerContext) {
+  applySavedTransform()
+  const pickCode = toValue(params.pickCode) || ''
+  const skipIntro = effectivePlaybackMeta.value.skipIntro
+  if (!pickCode || skipIntro <= 0 || skipIntroAppliedFor === pickCode)
+    return
+  skipIntroAppliedFor = pickCode
+  const lastTime = DataHistory.lastTime.value ?? 0
+  const current = ctx?.playerCore.value?.currentTime ?? 0
+  if (lastTime >= skipIntro || current >= skipIntro)
+    return
+  void ctx?.playerCore.value?.seek(skipIntro)
+  try {
+    useToast().info(`已按备注自动跳过片头 ${skipIntro} 秒`)
+  }
+  catch {
+    // 忽略无 Toast 环境
+  }
 }
 
 /** 节流记录本地观看进度 */
@@ -993,35 +1152,53 @@ async function loadData(isFirst = true) {
 }
 
 /** 处理收藏 */
-async function handleMark() {
-  const ok = await DataMark.toggleMark()
-  if (!ok)
-    return
+async function handleMark(): Promise<{ ok: boolean, starred: boolean, error?: string }> {
+  const res = await DataMark.toggleMark()
+  if (!res.ok) {
+    logger.warn('播放页收藏同步失败', res.error)
+    return {
+      ok: false,
+      starred: res.starred,
+      error: res.error,
+    }
+  }
 
-  const starred = Boolean(DataMark.isMark.value)
-  // 更新播放列表项星标
-  DataPlaylist.updateItemMark(
-    DataFileInfo.state.pick_code,
-    starred,
-  )
+  const pickCode = DataFileInfo.state.pick_code || toValue(params.pickCode) || ''
+  if (pickCode) {
+    DataPlaylist.updateItemMark(pickCode, res.starred)
+  }
 
-  const fid = DataFileInfo.state.file_id ? String(DataFileInfo.state.file_id) : ''
-  if (!fid)
-    return
+  const targetFid = res.fid || (DataFileInfo.state.file_id ? String(DataFileInfo.state.file_id).trim() : '')
+  if (!targetFid) {
+    return {
+      ok: true,
+      starred: res.starred,
+    }
+  }
 
+  let syncedInStore = false
   try {
     const libraryStore = useMediaLibraryStore()
     if (!libraryStore.initialized)
       await libraryStore.init()
-    if (libraryStore.videos.some(video => video.fid === fid)) {
-      await libraryStore.applyFileStar(fid, starred)
-      return
+    const matchedVideo = libraryStore.videos.find(video => video.fid === targetFid)
+      ?? (pickCode ? libraryStore.videos.find(video => video.pickCode === pickCode) : undefined)
+    if (matchedVideo) {
+      await libraryStore.applyFileStar(matchedVideo.fid, res.starred, { immediatePersist: true })
+      syncedInStore = true
     }
   }
   catch {
     // 忽略非 Pinia 环境
   }
-  broadcastFilesStarSync([fid], starred)
+
+  if (!syncedInStore)
+    broadcastFilesStarSync([targetFid], res.starred)
+
+  return {
+    ok: true,
+    starred: res.starred,
+  }
 }
 
 /**

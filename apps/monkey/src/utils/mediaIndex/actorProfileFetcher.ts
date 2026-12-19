@@ -9,8 +9,12 @@ const logger = appLogger.sub('ActorProfileFetcher')
 const JAVBUS_BASE_URL = 'https://www.javbus.com'
 const AVBASE_BASE_URL = 'https://www.avbase.net'
 const MINNANO_BASE_URL = 'https://www.minnano-av.com'
+const XSLIST_BASE_URL = 'https://xslist.org'
+const JAVDB_BASE_URL = 'https://javdb.com'
 const PROFILE_STORE_NAME = 'library_actor_profile_v1'
 const PROFILE_TTL_MS = 30 * 24 * 60 * 60 * 1000
+
+export type ActorProfileSource = 'javbus' | 'avbase' | 'minnano-av' | 'xslist' | 'javdb' | 'wikipedia'
 
 export interface ActorProfile {
   actorKey: string
@@ -27,9 +31,27 @@ export interface ActorProfile {
   hobby?: string
   aliases: string[]
   aliasesEnriched?: boolean
+  bioEnriched?: boolean
   profileUrl?: string
-  source: 'javbus' | 'avbase' | 'minnano-av'
+  source: ActorProfileSource
   updatedAt: number
+}
+
+/** 判断演员资料是否包含至少一项基础体征/履历字段（不含仅头像或仅别名） */
+export function hasActorBioDetails(profile: ActorProfile | null | undefined): boolean {
+  if (!profile)
+    return false
+  return Boolean(
+    profile.birthday
+    || profile.age
+    || profile.height
+    || profile.cup
+    || profile.bust
+    || profile.waist
+    || profile.hips
+    || profile.birthplace
+    || profile.hobby,
+  )
 }
 
 class ActorProfileCache extends CacheCore<ActorProfile> {
@@ -448,7 +470,9 @@ async function fetchAvBaseProfile(
   signal?: AbortSignal,
 ): Promise<ActorProfile | null> {
   const request = getRequest()
-  for (const query of names.slice(0, 2)) {
+  const normalizedTargets = names.map(normalizeKey).filter(Boolean)
+
+  for (const query of names.slice(0, 3)) {
     if (signal?.aborted)
       return null
     const talentUrl = `${AVBASE_BASE_URL}/talents/${encodeURIComponent(query)}`
@@ -457,17 +481,62 @@ async function fetchAvBaseProfile(
         headers: { Referer: AVBASE_BASE_URL },
         signal,
       })
-      if (!response.ok || signal?.aborted)
+      if (response.ok && !signal?.aborted) {
+        const html = await response.text()
+        const profile = parseAvBaseActorProfile(html, actorKey, actorName, talentUrl)
+        if (profile)
+          return profile
+      }
+    }
+    catch (error) {
+      if (signal?.aborted)
+        return null
+      logger.warn('获取 AVBASE 演员个人资料失败', query, error)
+    }
+
+    if (signal?.aborted)
+      return null
+    try {
+      const searchUrl = `${AVBASE_BASE_URL}/talents?q=${encodeURIComponent(query)}`
+      const searchRes = await request.get(searchUrl, {
+        headers: { Referer: AVBASE_BASE_URL },
+        signal,
+      })
+      if (!searchRes.ok || signal?.aborted)
         continue
-      const html = await response.text()
-      const profile = parseAvBaseActorProfile(html, actorKey, actorName, talentUrl)
+      const searchDoc = new DOMParser().parseFromString(await searchRes.text(), 'text/html')
+      const links = Array.from(searchDoc.querySelectorAll('a[href*="/talents/"]'))
+        .map(link => ({
+          name: cleanActorName(extractCleanElementText(link)),
+          href: link.getAttribute('href')?.trim() ?? '',
+        }))
+        .filter(item => /\/talents\/[^/?#]+/i.test(item.href))
+
+      const matched = links.find((item) => {
+        const norm = normalizeKey(item.name)
+        return norm && normalizedTargets.some(t => norm === t || norm.includes(t) || t.includes(norm))
+      }) ?? (links.length === 1 ? links[0] : undefined)
+
+      if (!matched)
+        continue
+
+      const detailUrl = new URL(matched.href, AVBASE_BASE_URL).href
+      if (detailUrl === talentUrl)
+        continue
+      const detailRes = await request.get(detailUrl, {
+        headers: { Referer: searchUrl },
+        signal,
+      })
+      if (!detailRes.ok || signal?.aborted)
+        continue
+      const profile = parseAvBaseActorProfile(await detailRes.text(), actorKey, actorName, detailUrl)
       if (profile)
         return profile
     }
     catch (error) {
       if (signal?.aborted)
         return null
-      logger.warn('获取 AVBASE 演员个人资料失败', query, error)
+      logger.warn('检索 AVBASE 演员页失败', query, error)
     }
   }
   return null
@@ -482,7 +551,7 @@ async function fetchMinnanoProfile(
   const request = getRequest()
   const normalizedTargets = names.map(normalizeKey).filter(Boolean)
 
-  for (const query of names.slice(0, 2)) {
+  for (const query of names.slice(0, 3)) {
     if (signal?.aborted)
       return null
     const listUrl = `${MINNANO_BASE_URL}/actress_list.php?keyword=${encodeURIComponent(query)}`
@@ -501,8 +570,10 @@ async function fetchMinnanoProfile(
         }))
         .filter(item => /actress\d+\.html/i.test(item.href))
 
-      const matched = links.find(item => normalizedTargets.includes(normalizeKey(item.name)))
-        ?? (links.length === 1 ? links[0] : undefined)
+      const matched = links.find((item) => {
+        const norm = normalizeKey(item.name)
+        return norm && normalizedTargets.some(t => norm === t || norm.includes(t) || t.includes(norm))
+      }) ?? (links.length === 1 ? links[0] : undefined)
       if (!matched)
         continue
 
@@ -521,6 +592,455 @@ async function fetchMinnanoProfile(
       if (signal?.aborted)
         return null
       logger.warn('获取 MINNANO-AV 演员个人资料失败', query, error)
+    }
+  }
+  return null
+}
+
+/** 解析 XSList 演员详情页 HTML 中的个人资料 */
+export function parseXslistActorProfile(
+  html: string,
+  actorKey: string,
+  fallbackName: string,
+  profileUrl?: string,
+  now = Date.now(),
+): ActorProfile | null {
+  if (!html)
+    return null
+
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const heading = extractCleanElementText(doc.querySelector('h1'))
+    ?.replace(/\s*[-–|].*$/, '')
+  const name = cleanActorName(heading || fallbackName) || fallbackName
+
+  const imgSrc = doc.querySelector('.model-info img, .avatar img, img[src*="model"], img[src*="avatar"]')?.getAttribute('src')?.trim()
+  const avatarUrl = imgSrc && !/noimage|nowprinting|default|placeholder/i.test(imgSrc)
+    ? new URL(imgSrc, XSLIST_BASE_URL).href
+    : undefined
+
+  let birthday: string | undefined
+  let age: string | undefined
+  let height: string | undefined
+  let cup: string | undefined
+  let bust: string | undefined
+  let waist: string | undefined
+  let hips: string | undefined
+  let birthplace: string | undefined
+  let hobby: string | undefined
+  const aliasSet = new Set<string>()
+
+  const applyLine = (rawLine: string) => {
+    const text = cleanValue(rawLine)
+    if (!text)
+      return
+    const sepIdx = text.search(/[:：]/)
+    if (sepIdx <= 0)
+      return
+    const label = text.slice(0, sepIdx).trim()
+    const value = text.slice(sepIdx + 1).trim()
+    if (!label || !value || /^[-–—?？]+$/.test(value))
+      return
+
+    if (/出生地|国籍|出身/.test(label)) {
+      birthplace = value
+    }
+    else if (/生日|出生|生年月日/.test(label)) {
+      birthday = value.replace(/[（(].*?[)）]/g, '').trim()
+    }
+    else if (/年龄|年齡/.test(label)) {
+      age = value
+    }
+    else if (/身高|身長/.test(label)) {
+      height = toMetricUnit(value.replace(/cm$/i, ''))
+    }
+    else if (/罩杯|カップ/.test(label)) {
+      cup = value.replace(/罩杯|カップ/g, '').trim().toUpperCase()
+    }
+    else if (/三围|三圍|スリーサイズ/.test(label)) {
+      const bwhMatch = value.match(/B\s*(\d+)\D+W\s*(\d+)\D+H\s*(\d+)/i)
+        ?? value.match(/(\d+)\s*[-/×]\s*(\d+)\s*[-/×]\s*(\d+)/)
+      if (bwhMatch) {
+        bust = `${bwhMatch[1]}cm`
+        waist = `${bwhMatch[2]}cm`
+        hips = `${bwhMatch[3]}cm`
+      }
+      const cMatch = value.match(/([A-Z])\s*(?:cup|罩杯|カップ)/i)?.[1]
+      if (!cup && cMatch)
+        cup = cMatch.toUpperCase()
+    }
+    else if (/胸围|胸圍/.test(label)) {
+      bust = toMetricUnit(value.replace(/cm$/i, ''))
+    }
+    else if (/腰围|腰圍/.test(label)) {
+      waist = toMetricUnit(value.replace(/cm$/i, ''))
+    }
+    else if (/臀围|臀圍/.test(label)) {
+      hips = toMetricUnit(value.replace(/cm$/i, ''))
+    }
+    else if (/爱好|愛好|兴趣|趣味/.test(label)) {
+      hobby = value
+    }
+    else if (/别名|別名|旧名|舊名|曾用名/.test(label)) {
+      splitAliases(value).forEach((alias) => {
+        const cleaned = cleanActorName(alias)
+        if (cleaned && cleaned !== name)
+          aliasSet.add(cleaned)
+      })
+    }
+  }
+
+  doc.querySelectorAll('p, li').forEach(el => applyLine(el.textContent ?? ''))
+  doc.querySelectorAll('table tr').forEach((tr) => {
+    const cells = tr.querySelectorAll('th, td')
+    if (cells.length >= 2)
+      applyLine(`${cells[0]?.textContent ?? ''}:${cells[1]?.textContent ?? ''}`)
+  })
+
+  const hasDetail = Boolean(
+    birthday || age || height || cup || bust || waist || hips || birthplace || hobby || avatarUrl || aliasSet.size > 0,
+  )
+  if (!hasDetail)
+    return null
+
+  return {
+    actorKey,
+    name,
+    ...(avatarUrl ? { avatarUrl } : {}),
+    ...(birthday ? { birthday } : {}),
+    ...(age ? { age } : {}),
+    ...(height ? { height } : {}),
+    ...(cup ? { cup } : {}),
+    ...(bust ? { bust } : {}),
+    ...(waist ? { waist } : {}),
+    ...(hips ? { hips } : {}),
+    ...(birthplace ? { birthplace } : {}),
+    ...(hobby ? { hobby } : {}),
+    aliases: Array.from(aliasSet),
+    ...(profileUrl ? { profileUrl } : {}),
+    source: 'xslist',
+    updatedAt: now,
+  }
+}
+
+async function fetchXslistProfile(
+  actorKey: string,
+  actorName: string,
+  names: string[],
+  signal?: AbortSignal,
+): Promise<ActorProfile | null> {
+  const request = getRequest()
+  const normalizedTargets = names.map(normalizeKey).filter(Boolean)
+
+  for (const query of names.slice(0, 3)) {
+    if (signal?.aborted)
+      return null
+    const searchUrl = `${XSLIST_BASE_URL}/search?query=${encodeURIComponent(query)}&lg=zh`
+    try {
+      const searchRes = await request.get(searchUrl, {
+        headers: { Referer: XSLIST_BASE_URL },
+        signal,
+      })
+      if (!searchRes.ok || signal?.aborted)
+        continue
+      const searchDoc = new DOMParser().parseFromString(await searchRes.text(), 'text/html')
+      const links = Array.from(searchDoc.querySelectorAll('a[href*="/model/"]'))
+        .map(link => ({
+          name: cleanActorName(extractCleanElementText(link)),
+          href: link.getAttribute('href')?.trim() ?? '',
+        }))
+        .filter(item => /\/(?:zh\/)?model\//i.test(item.href))
+
+      const matched = links.find((item) => {
+        const norm = normalizeKey(item.name)
+        return norm && normalizedTargets.some(t => norm === t || norm.includes(t) || t.includes(norm))
+      }) ?? (links.length === 1 ? links[0] : undefined)
+      if (!matched)
+        continue
+
+      const detailUrl = new URL(matched.href, XSLIST_BASE_URL).href
+      const detailRes = await request.get(detailUrl, {
+        headers: { Referer: searchUrl },
+        signal,
+      })
+      if (!detailRes.ok || signal?.aborted)
+        continue
+      const profile = parseXslistActorProfile(await detailRes.text(), actorKey, actorName, detailUrl)
+      if (profile)
+        return profile
+    }
+    catch (error) {
+      if (signal?.aborted)
+        return null
+      logger.warn('获取 XSList 演员个人资料失败', query, error)
+    }
+  }
+  return null
+}
+
+/** 解析 JavDB 演员详情页 HTML 中的个人资料 */
+export function parseJavDbActorProfile(
+  html: string,
+  actorKey: string,
+  fallbackName: string,
+  profileUrl?: string,
+  now = Date.now(),
+): ActorProfile | null {
+  if (!html)
+    return null
+
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const rawHeading = extractCleanElementText(doc.querySelector('.actor-section-name, h2.title'))
+  const parts = rawHeading
+    ? rawHeading.split(/[、,，/／]+/).map(s => cleanActorName(s)).filter(Boolean)
+    : []
+  const name = parts[0] || cleanActorName(fallbackName) || fallbackName
+
+  const avatarImg = doc.querySelector('.actor-section .avatar img, .avatar img')
+  const avatarBg = doc.querySelector('.actor-section .avatar, .avatar')
+  const rawAvatar = avatarImg?.getAttribute('src')?.trim()
+    || avatarBg?.getAttribute('src')?.trim()
+    || avatarBg?.getAttribute('style')?.match(/url\(['"]?([^'")]+)['"]?\)/)?.[1]?.trim()
+  const avatarUrl = rawAvatar && !/default|placeholder|no_avatar/i.test(rawAvatar)
+    ? new URL(rawAvatar, JAVDB_BASE_URL).href
+    : undefined
+
+  const aliasSet = new Set<string>(parts.slice(1))
+  const metaText = cleanValue(doc.querySelector('.section-meta')?.textContent ?? '')
+  if (metaText) {
+    splitAliases(metaText.replace(/^(?:别名|別名|旧名|舊名)[:：]?/, '')).forEach((alias) => {
+      const cleaned = cleanActorName(alias)
+      if (cleaned && cleaned !== name)
+        aliasSet.add(cleaned)
+    })
+  }
+  aliasSet.delete(name)
+
+  if (!avatarUrl && aliasSet.size === 0)
+    return null
+
+  return {
+    actorKey,
+    name,
+    ...(avatarUrl ? { avatarUrl } : {}),
+    aliases: Array.from(aliasSet),
+    ...(profileUrl ? { profileUrl } : {}),
+    source: 'javdb',
+    updatedAt: now,
+  }
+}
+
+async function fetchJavDbProfile(
+  actorKey: string,
+  actorName: string,
+  names: string[],
+  signal?: AbortSignal,
+): Promise<ActorProfile | null> {
+  const request = getRequest()
+  const normalizedTargets = names.map(normalizeKey).filter(Boolean)
+
+  for (const query of names.slice(0, 2)) {
+    if (signal?.aborted)
+      return null
+    const searchUrl = `${JAVDB_BASE_URL}/search?q=${encodeURIComponent(query)}&f=actor`
+    try {
+      const searchRes = await request.get(searchUrl, {
+        headers: { Referer: JAVDB_BASE_URL },
+        signal,
+      })
+      if (!searchRes.ok || signal?.aborted)
+        continue
+      const searchDoc = new DOMParser().parseFromString(await searchRes.text(), 'text/html')
+      const links = Array.from(searchDoc.querySelectorAll('.actor-box a[href*="/actors/"], a[href*="/actors/"]'))
+        .map(link => ({
+          name: cleanActorName(extractCleanElementText(link)),
+          href: link.getAttribute('href')?.trim() ?? '',
+        }))
+        .filter(item => /\/actors\/[^/?#]+/i.test(item.href))
+
+      const matched = links.find((item) => {
+        const norm = normalizeKey(item.name)
+        return norm && normalizedTargets.some(t => norm === t || norm.includes(t) || t.includes(norm))
+      }) ?? (links.length === 1 ? links[0] : undefined)
+      if (!matched)
+        continue
+
+      const detailUrl = new URL(matched.href, JAVDB_BASE_URL).href
+      const detailRes = await request.get(detailUrl, {
+        headers: { Referer: searchUrl },
+        signal,
+      })
+      if (!detailRes.ok || signal?.aborted)
+        continue
+      const profile = parseJavDbActorProfile(await detailRes.text(), actorKey, actorName, detailUrl)
+      if (profile)
+        return profile
+    }
+    catch (error) {
+      if (signal?.aborted)
+        return null
+      logger.warn('获取 JavDB 演员个人资料失败', query, error)
+    }
+  }
+  return null
+}
+
+/** 解析 Wikipedia Infobox HTML 中的个人资料 */
+export function parseWikipediaActorProfile(
+  html: string,
+  actorKey: string,
+  fallbackName: string,
+  profileUrl?: string,
+  now = Date.now(),
+): ActorProfile | null {
+  if (!html)
+    return null
+
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const infobox = doc.querySelector('.infobox')
+  if (!infobox)
+    return null
+
+  const fullText = cleanValue(doc.body?.textContent ?? '')
+  const infoboxText = cleanValue(infobox.textContent ?? '')
+  const looksLikeActorBio = /AV|女优|女優|スリーサイズ|三围|三圍|カップ|罩杯|身高|身長/.test(`${infoboxText} ${fullText}`)
+  if (!looksLikeActorBio)
+    return null
+
+  const heading = extractCleanElementText(infobox.querySelector('th, caption, .fn'))
+  const name = cleanActorName(heading || fallbackName) || fallbackName
+
+  const imgSrc = infobox.querySelector('img')?.getAttribute('src')?.trim()
+  const baseOrigin = profileUrl ? new URL(profileUrl).origin : 'https://ja.wikipedia.org'
+  const avatarUrl = imgSrc && !/svg$/i.test(imgSrc)
+    ? new URL(imgSrc.startsWith('//') ? `https:${imgSrc}` : imgSrc, baseOrigin).href
+    : undefined
+
+  let birthday: string | undefined
+  let age: string | undefined
+  let height: string | undefined
+  let cup: string | undefined
+  let bust: string | undefined
+  let waist: string | undefined
+  let hips: string | undefined
+  let birthplace: string | undefined
+  let hobby: string | undefined
+  const aliasSet = new Set<string>()
+
+  infobox.querySelectorAll('tr').forEach((tr) => {
+    const label = cleanValue(tr.querySelector('th')?.textContent ?? '').replace(/[:：]$/, '')
+    const value = cleanValue(tr.querySelector('td')?.textContent ?? '')
+    if (!label || !value)
+      return
+
+    if (/生年月日|出生/.test(label)) {
+      const dateMatch = value.match(/(\d{4})[-年/](\d{1,2})[-月/](\d{1,2})日?/)
+      birthday = dateMatch
+        ? `${dateMatch[1]}-${dateMatch[2].padStart(2, '0')}-${dateMatch[3].padStart(2, '0')}`
+        : value.replace(/[（(].*?[)）]/g, '').trim()
+      const ageMatch = value.match(/(\d{2})\s*[歳歲岁]/)?.[1]
+      if (ageMatch)
+        age = `${ageMatch}岁`
+    }
+    else if (/身長|身高/.test(label)) {
+      const hMatch = value.match(/(\d{2,3})\s*cm/i)?.[1]
+      if (hMatch)
+        height = `${hMatch}cm`
+    }
+    else if (/ブラのサイズ|カップ|罩杯/.test(label)) {
+      const cMatch = value.match(/([A-Z])\s*(?:カップ|罩杯|cup)?/i)?.[1]
+      if (cMatch)
+        cup = cMatch.toUpperCase()
+    }
+    else if (/スリーサイズ|三围|三圍/.test(label)) {
+      const bMatch = value.match(/(\d+)\s*[-–/]\s*(\d+)\s*[-–/]\s*(\d+)/)
+      if (bMatch) {
+        bust = `${bMatch[1]}cm`
+        waist = `${bMatch[2]}cm`
+        hips = `${bMatch[3]}cm`
+      }
+      const cMatch = value.match(/([A-Z])\s*(?:カップ|罩杯|cup)/i)?.[1]
+      if (!cup && cMatch)
+        cup = cMatch.toUpperCase()
+    }
+    else if (/出身地|出生地|国籍/.test(label)) {
+      birthplace = value.replace(/\[[^\]]+\]/g, '').trim()
+    }
+    else if (/趣味|特技|爱好|愛好/.test(label)) {
+      hobby = value.replace(/\[[^\]]+\]/g, '').trim()
+    }
+    else if (/別名|旧芸名|旧名|別称|别称|别名|曾用名/.test(label)) {
+      splitAliases(value.replace(/\[[^\]]+\]/g, '')).forEach((alias) => {
+        const cleaned = cleanActorName(alias)
+        if (cleaned && cleaned !== name)
+          aliasSet.add(cleaned)
+      })
+    }
+  })
+
+  const profile: ActorProfile = {
+    actorKey,
+    name,
+    ...(avatarUrl ? { avatarUrl } : {}),
+    ...(birthday ? { birthday } : {}),
+    ...(age ? { age } : {}),
+    ...(height ? { height } : {}),
+    ...(cup ? { cup } : {}),
+    ...(bust ? { bust } : {}),
+    ...(waist ? { waist } : {}),
+    ...(hips ? { hips } : {}),
+    ...(birthplace ? { birthplace } : {}),
+    ...(hobby ? { hobby } : {}),
+    aliases: Array.from(aliasSet),
+    ...(profileUrl ? { profileUrl } : {}),
+    source: 'wikipedia',
+    updatedAt: now,
+  }
+
+  return hasActorBioDetails(profile) ? profile : null
+}
+
+async function fetchWikipediaProfile(
+  actorKey: string,
+  actorName: string,
+  names: string[],
+  signal?: AbortSignal,
+): Promise<ActorProfile | null> {
+  const request = getRequest()
+  const endpoints = ['https://ja.wikipedia.org', 'https://zh.wikipedia.org']
+
+  for (const origin of endpoints) {
+    for (const query of names.slice(0, 2)) {
+      if (signal?.aborted)
+        return null
+      try {
+        const searchUrl = `${origin}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json`
+        const searchRes = await request.get(searchUrl, { signal })
+        if (!searchRes.ok || signal?.aborted)
+          continue
+        const searchJson = await searchRes.json() as { query?: { search?: Array<{ title?: string }> } }
+        const firstTitle = searchJson?.query?.search?.[0]?.title?.trim()
+        if (!firstTitle)
+          continue
+
+        const parseUrl = `${origin}/w/api.php?action=parse&page=${encodeURIComponent(firstTitle)}&prop=text&format=json`
+        const parseRes = await request.get(parseUrl, { signal })
+        if (!parseRes.ok || signal?.aborted)
+          continue
+        const parseJson = await parseRes.json() as { parse?: { text?: { '*'?: string } } }
+        const html = parseJson?.parse?.text?.['*']
+        if (!html)
+          continue
+
+        const pageUrl = `${origin}/wiki/${encodeURIComponent(firstTitle)}`
+        const profile = parseWikipediaActorProfile(html, actorKey, actorName, pageUrl)
+        if (profile)
+          return profile
+      }
+      catch (error) {
+        if (signal?.aborted)
+          return null
+        logger.warn('获取 Wikipedia 演员个人资料失败', origin, query, error)
+      }
     }
   }
   return null
@@ -612,7 +1132,7 @@ export function mergeActorProfileAliases(
   }
 }
 
-/** 读取或联网拉取演员个人资料（带 30 天本地 IndexedDB 缓存） */
+/** 读取或联网拉取演员个人资料（带 30 天本地 IndexedDB 缓存与多源兜底补全） */
 export async function fetchActorProfile(
   actorName: string,
   options: FetchActorProfileOptions = {},
@@ -627,7 +1147,9 @@ export async function fetchActorProfile(
       const cached = await actorProfileCache.get(actorKey)
       if (cached?.value && Date.now() - cached.value.updatedAt < PROFILE_TTL_MS) {
         const val = cached.value
-        if (val.source !== 'javbus' || val.aliases.length > 0 || val.aliasesEnriched)
+        const bioReady = hasActorBioDetails(val) || Boolean(val.bioEnriched)
+        const aliasReady = val.source !== 'javbus' || val.aliases.length > 0 || Boolean(val.aliasesEnriched)
+        if (bioReady && aliasReady)
           return val
         cachedProfile = val
       }
@@ -638,30 +1160,42 @@ export async function fetchActorProfile(
   }
 
   const names = Array.from(new Set([actorName, ...(options.aliases ?? [])].map(s => s.trim()).filter(Boolean)))
-  let profile = cachedProfile ?? await fetchJavBusProfile(actorKey, actorName, names, options)
+  const fetchers: Array<{ source: ActorProfileSource, run: () => Promise<ActorProfile | null> }> = [
+    { source: 'javbus', run: () => fetchJavBusProfile(actorKey, actorName, names, options) },
+    { source: 'avbase', run: () => fetchAvBaseProfile(actorKey, actorName, names, options.signal) },
+    { source: 'xslist', run: () => fetchXslistProfile(actorKey, actorName, names, options.signal) },
+    { source: 'minnano-av', run: () => fetchMinnanoProfile(actorKey, actorName, names, options.signal) },
+    { source: 'wikipedia', run: () => fetchWikipediaProfile(actorKey, actorName, names, options.signal) },
+    { source: 'javdb', run: () => fetchJavDbProfile(actorKey, actorName, names, options.signal) },
+  ]
+
+  let profile: ActorProfile | null = cachedProfile
+  for (const fetcher of fetchers) {
+    if (options.signal?.aborted)
+      break
+    if (profile && hasActorBioDetails(profile) && (profile.source !== 'javbus' || profile.aliases.length > 0))
+      break
+    if (profile?.source === fetcher.source)
+      continue
+
+    const fetched = await fetcher.run()
+    if (!fetched)
+      continue
+    if (!profile) {
+      profile = fetched
+      continue
+    }
+    profile = mergeActorProfileAliases(profile, fetched)
+  }
 
   if (profile) {
-    if (profile.source === 'javbus' && profile.aliases.length === 0 && !options.signal?.aborted) {
-      const avBaseExtra = await fetchAvBaseProfile(actorKey, actorName, names, options.signal)
-      profile = mergeActorProfileAliases(profile, avBaseExtra)
-      if (profile.aliases.length === 0 && !options.signal?.aborted) {
-        const minnanoExtra = await fetchMinnanoProfile(actorKey, actorName, names, options.signal)
-        profile = mergeActorProfileAliases(profile, minnanoExtra)
-      }
+    profile = {
+      ...profile,
+      aliasesEnriched: true,
+      bioEnriched: true,
     }
-    else if (!profile.aliasesEnriched) {
-      profile = { ...profile, aliasesEnriched: true }
-    }
+    if (!options.signal?.aborted)
+      await actorProfileCache.set(actorKey, profile)
   }
-  else {
-    const fallback = (
-      await fetchAvBaseProfile(actorKey, actorName, names, options.signal)
-      || await fetchMinnanoProfile(actorKey, actorName, names, options.signal)
-    )
-    profile = fallback ? { ...fallback, aliasesEnriched: true } : null
-  }
-
-  if (profile && !options.signal?.aborted)
-    await actorProfileCache.set(actorKey, profile)
   return profile
 }

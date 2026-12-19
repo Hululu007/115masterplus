@@ -9,6 +9,7 @@ export const LIBRARY_STAR_SYNC_STORAGE_KEY = '115Master_library_star_sync_v1'
 export interface ApplyFilesStarOptions {
   skipBroadcast?: boolean
   skipPersist?: boolean
+  immediatePersist?: boolean
 }
 
 /** 跨标签广播文件星标变更，保持独立播放页与影视库标签页同步 */
@@ -141,8 +142,12 @@ export function createLibraryMutations(ctx: LibraryMutationsContext) {
     ctx.videos.value = next
     await yieldToMainThread()
     ctx.rebuildEntries({ preserveDuplicates: true })
-    if (!options?.skipPersist)
-      schedulePersistVideosSnapshot()
+    if (!options?.skipPersist) {
+      if (options?.immediatePersist)
+        await persistVideosSnapshot()
+      else
+        schedulePersistVideosSnapshot()
+    }
     if (!options?.skipBroadcast)
       broadcastFilesStarSync(fids, starred)
   }

@@ -93,6 +93,40 @@ export type {
   UncensoredBadgeMeta,
 } from './deduplicator'
 export {
+  decodeFolderRuleFromDesc,
+  encodeFolderRuleIntoDesc,
+  extractUserNoteFromFolderDesc,
+  FOLDER_LABELS_STORAGE_KEY,
+  FOLDER_META_END,
+  FOLDER_META_START,
+  FOLDER_RULES_STORAGE_KEY,
+  MAX_FOLDER_DESC_LENGTH,
+  resolveEffectiveFolderRule,
+  resolveFolderAncestorChain,
+  resolveInheritedFolderLabels,
+  sanitizeFolderLabelsMap,
+  sanitizeFolderMetaRule,
+  sanitizeFolderRulesMap,
+} from './folderMeta'
+export type {
+  EffectiveFolderRuleResult,
+  FolderCompressPolicy,
+  FolderDedupePolicy,
+  FolderLabelsMap,
+  FolderMetaRule,
+  FolderRuleMode,
+  FolderRulesMap,
+} from './folderMeta'
+export {
+  readFolderRuleFromDrive,
+  readStoredFolderLabels,
+  readStoredFolderRules,
+  syncDriveFolderLabels,
+  writeFolderRuleToDrive,
+  writeStoredFolderLabels,
+  writeStoredFolderRules,
+} from './folderMetaSync'
+export {
   AD_DURATION_MAX_SEC,
   AD_DURATION_MIN_SEC,
   AD_IMAGE_SEARCH_KEYWORDS,
@@ -328,6 +362,28 @@ export type {
   CustomMediaRecord,
   ScrapeMissEntry,
 } from './videoIndexStore'
+export {
+  decodeVideoMetaFromDesc,
+  encodeVideoMetaIntoDesc,
+  MAX_VIDEO_DESC_LENGTH,
+  pullVideoMetaFromFileDesc,
+  pushVideoMetaToFileDesc,
+  readStoredVideoMetaMap,
+  sanitizeVideoMeta,
+  sanitizeVideoMetaMap,
+  stripVideoMetaBlock,
+  syncVideoMetaFromRawDesc,
+  upsertStoredVideoMeta,
+  VIDEO_META_END,
+  VIDEO_META_START,
+  VIDEO_META_STORAGE_KEY,
+  VIDEO_META_UPDATED_EVENT,
+  writeStoredVideoMetaMap,
+} from './videoMeta'
+export type {
+  VideoMetaMap,
+  VideoMetaRecord,
+} from './videoMeta'
 export {
   buildWatchHistoryIndex,
   formatRelativeWatchTime,

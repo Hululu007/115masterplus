@@ -214,6 +214,8 @@ function serializeAggregateOptions(
     ...(plainManualCollections ? { manualCollections: plainManualCollections } : {}),
     ...(options?.folderNameLookup ? { folderNames: collectFolderNames(videos, options.folderNameLookup) } : {}),
     ...(options?.folderPathLookup ? { folderPaths: collectFolderPaths(videos, options.folderPathLookup) } : {}),
+    ...(options?.folderLabels ? { folderLabels: JSON.parse(JSON.stringify(toRaw(options.folderLabels))) } : {}),
+    ...(options?.folderRules ? { folderRules: JSON.parse(JSON.stringify(toRaw(options.folderRules))) } : {}),
   }
 }
 

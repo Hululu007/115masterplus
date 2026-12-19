@@ -14,6 +14,7 @@ import { folderPathResolver } from '@/utils/driveFolderPath'
 import { normalizeAvNumber } from '@/utils/jav/jav'
 import { actorProfileCache } from '@/utils/mediaIndex/actorProfileFetcher'
 import { cinemaCache } from '@/utils/mediaIndex/cinemaScraper'
+import { FOLDER_RULES_STORAGE_KEY } from '@/utils/mediaIndex/folderMeta'
 import { aggregateLibraryEntries } from '@/utils/mediaIndex/libraryAggregator'
 import {
   mergeNonJunkWhitelists,
@@ -28,6 +29,7 @@ import {
   saveCustomCover,
   scrapeMissCache,
 } from '@/utils/mediaIndex/videoIndexStore'
+import { VIDEO_META_STORAGE_KEY } from '@/utils/mediaIndex/videoMeta'
 import { getAllCachedActorWorks, saveActorWorks } from '@/utils/superSearch/actorWorksStore'
 import { loadVideoIndexSnapshot, saveVideoIndexSnapshot } from '@/utils/superSearch/videoIndexStore'
 import { userSettings } from '@/utils/userSettings'
@@ -115,6 +117,8 @@ const LIBRARY_PREF_KEYS = [
   '115Master_library_manual_av_bindings_v1',
   '115Master_library_manual_collections_v1',
   '115Master_library_actor_merges_v1',
+  FOLDER_RULES_STORAGE_KEY,
+  VIDEO_META_STORAGE_KEY,
   NON_JUNK_WHITELIST_STORAGE_KEY,
   MEDIA_PLAYLISTS_STORAGE_KEY,
 ] as const
